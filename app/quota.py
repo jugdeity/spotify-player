@@ -2,13 +2,16 @@
 import ctypes
 import json
 from ctypes import wintypes
+import math
+import shutil
 import subprocess
+import threading
 import time
 import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-CODEX_SESSIONS = Path.home() / ".codex" / "sessions"
+_codex_cache = {"t": None, "v": None}
 CLAUDE_CRED = Path.home() / ".claude" / ".credentials.json"
 _LAST = Path(__file__).with_name("claude_last.json")  # 上次成功的额度，重启后限流/断网时先用它
 try:
@@ -44,31 +47,32 @@ def _refresh_token():
 
 def claude():
     """用 Claude Code 的 OAuth 令牌查询订阅用量（5 小时 + 每周），缓存 60 秒。"""
-    if time.time() - _claude_cache["t"] < 60:
-        return _claude_cache["v"]
-    _claude_cache["t"] = time.time()
+    now = time.time()
+    if now - _claude_cache["t"] < 60:
+        return _quota_view("claude", _claude_cache["v"], now)
+    _claude_cache["t"] = now
     try:
         token = _refresh_token()
         req = urllib.request.Request("https://api.anthropic.com/api/oauth/usage", headers={
             "Authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20"})
         d = json.loads(urllib.request.urlopen(req, timeout=10).read())
+        windows = []
+        for field, minutes in (("five_hour", 300), ("seven_day", 10080)):
+            data = d.get(field) or {}
+            if data.get("utilization") is not None:
+                reset = data.get("resets_at")
+                windows.append({"used": round(data["utilization"]), "window_minutes": minutes,
+                                "resets_at": datetime.fromisoformat(reset.replace("Z", "+00:00")).timestamp() if reset else None})
     except Exception as e:
         Path(__file__).with_name("quota_err.log").write_text(time.ctime() + " " + repr(e) + "\n", encoding="utf-8")
-        return _claude_cache["v"]  # 未登录/网络失败：沿用上次结果
-    p, w = d.get("five_hour") or {}, d.get("seven_day") or {}
-    ts = lambda s: datetime.fromisoformat(s).timestamp() if s else 0
-    used = round(p.get("utilization") or 0)
-    reset = f"5h {used}%，{_left(ts(p.get('resets_at')))}"
-    if w:
-        reset += f"；周 {round(w.get('utilization') or 0)}%，{_left(ts(w.get('resets_at')))}"
-    _claude_cache["v"] = {"key": "claude", "name": "Claude", "used": used, "reset": reset,
-                          "h5": {"used": used, "left": _left(ts(p.get("resets_at")))},
-                          "wk": {"used": round(w.get("utilization") or 0), "left": _left(ts(w.get("resets_at")))} if w else None}
+        return _quota_view("claude", _claude_cache["v"], now)
+    snapshot = {"updated_at": now, "windows": windows}
+    _claude_cache["v"] = snapshot
     try:
-        _LAST.write_text(json.dumps(_claude_cache["v"], ensure_ascii=False), encoding="utf-8")
+        _LAST.write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
-    return _claude_cache["v"]
+    return _quota_view("claude", snapshot, now)
 
 
 # 每个 agent 对应的进程名（不区分大小写，精确匹配）
@@ -104,34 +108,104 @@ def running():
     return on
 
 
-def _left(ts):
-    s = int(ts - time.time())
-    if s <= 0:
-        return "已重置"
-    if s >= 86400:
-        return f"{s // 86400}天{s % 86400 // 3600}h后重置"
-    return f"{s // 3600}h{s % 3600 // 60}m后重置"
+def _window_label(minutes):
+    if not minutes:
+        return "订阅额度"
+    if minutes == 10080:
+        return "周额度"
+    if minutes % 1440 == 0:
+        return f"{minutes // 1440}天"
+    if minutes % 60 == 0:
+        return f"{minutes // 60}小时"
+    return f"{minutes}分钟"
+
+
+def _quota_view(key, snapshot, now):
+    # 旧版缓存只有预先计算的倒计时，无法据此还原订阅方给出的重置时间。
+    if not snapshot or "windows" not in snapshot:
+        return None
+    rows = []
+    for window in snapshot["windows"]:
+        reset = window["resets_at"]
+        if reset is not None and reset <= now:
+            continue  # 上一周期结束不等于已获取下一周期的使用量。
+        left = "重置时间待公布"
+        if reset is not None:
+            minutes = math.ceil((reset - now) / 60)
+            days, minutes = divmod(minutes, 1440)
+            hours, minutes = divmod(minutes, 60)
+            left = (f"{days}天{hours}小时" if days else f"{hours}小时{minutes}分" if hours else f"{minutes}分") + "后重置"
+        rows.append({**window, "label": _window_label(window["window_minutes"]), "left": left})
+    return {"key": key, "name": key.capitalize(), "updated_at": snapshot["updated_at"], "windows": rows,
+            "used": rows[0]["used"] if rows else None,
+            "reset": "；".join(f"{w['label']} {w['used']}%，{w['left']}" for w in rows),
+            "h5": next((w for w in rows if w["window_minutes"] == 300), None),
+            "wk": next((w for w in rows if w["window_minutes"] == 10080), None)}
+
+
+def _read_codex_limits():
+    """通过 Codex 自己的当前登录态读取额度。进程只处理这一项只读请求。"""
+    exe = shutil.which("codex.exe") or str(Path.home() / "AppData/Local/Programs/OpenAI/Codex/bin/codex.exe")
+    with subprocess.Popen([exe, "app-server", "--stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW) as proc:
+        timeout = threading.Timer(15, proc.kill)
+        timeout.start()
+        try:
+            def send(msg):
+                proc.stdin.write(json.dumps(msg) + "\n")
+                proc.stdin.flush()
+
+            send({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "taskbar-island", "version": "1"}}})
+            for line in proc.stdout:
+                reply = json.loads(line)
+                if reply.get("id") not in (1, 2):
+                    continue
+                if "error" in reply:
+                    return None
+                if reply["id"] == 1:
+                    send({"method": "initialized"})
+                    send({"id": 2, "method": "account/rateLimits/read", "params": {}})
+                else:
+                    return reply.get("result")
+        finally:
+            proc.stdin.close()
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            timeout.cancel()
+    return None
+
+
+def _codex_windows(result):
+    if not result:
+        return []
+    by_id = result.get("rateLimitsByLimitId") or {}
+    limits = by_id.get("codex")
+    if limits is None:
+        limits = result.get("rateLimits") or {}
+        if by_id and limits.get("limitId") != "codex":
+            return []  # 只有模型专属额度时，不把未标明归属的默认值充作账户额度。
+    if limits.get("limitId") not in (None, "codex"):
+        return []
+    windows = []
+    for field in ("primary", "secondary"):
+        window = limits.get(field) or {}
+        used = window.get("usedPercent")
+        if used is None:
+            continue
+        windows.append({"used": round(used), "window_minutes": window.get("windowDurationMins"),
+                        "resets_at": window.get("resetsAt")})
+    return windows
 
 
 def codex():
-    """读取最近一次 Codex 会话日志里的 rate_limits（5 小时窗口 + 每周窗口）。"""
-    files = sorted(CODEX_SESSIONS.rglob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
-    for f in files[:5]:
-        for line in reversed(f.read_text(encoding="utf-8", errors="ignore").splitlines()):
-            if '"rate_limits"' not in line:
-                continue
-            rl = json.loads(line).get("payload", {}).get("rate_limits") or {}
-            p, w = rl.get("primary"), rl.get("secondary")
-            if not p:
-                continue
-            # 窗口已过期则用量归零
-            used = 0 if p["resets_at"] < time.time() else round(p["used_percent"])
-            reset = f"5h {used}%，{_left(p['resets_at'])}"
-            wk = None
-            if w:
-                wused = 0 if w["resets_at"] < time.time() else round(w["used_percent"])
-                reset += f"；周 {wused}%，{_left(w['resets_at'])}"
-                wk = {"used": wused, "left": _left(w["resets_at"])}
-            return {"key": "codex", "name": "Codex", "used": used, "reset": reset,
-                    "h5": {"used": used, "left": _left(p["resets_at"])}, "wk": wk}
-    return None
+    now = time.time()
+    if _codex_cache["t"] is None or now - _codex_cache["t"] >= 60:
+        _codex_cache["t"] = now
+        try:
+            windows = _codex_windows(_read_codex_limits())
+        except (OSError, ValueError, subprocess.SubprocessError):
+            windows = []
+        _codex_cache["v"] = {"updated_at": now, "windows": windows} if windows else None
+    return _quota_view("codex", _codex_cache["v"], time.time())

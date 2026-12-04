@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KiwiVM 流量同步</title>
+<style>
+  :root{color-scheme:light dark;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+  body{max-width:34rem;margin:12vh auto;padding:0 1.4rem}h1{font-size:1.7rem}
+  button{padding:.55rem 1rem;cursor:pointer;font:inherit;border-radius:9px;border:1px solid #8887}
+  #status{font-variant-numeric:tabular-nums}small{opacity:.78}
+</style>
+<h1>KiwiVM 流量同步</h1>
+<p>任务栏按北京时间每天自动同步一次流量。跨日时更新，播放器当时未运行则在当天启动后补同步。需要立即刷新时，可打开独立的 Google Chrome 窗口登录自己的 KiwiVM 实例，读取成功后专用窗口会关闭。</p>
+<p id="config" hidden>请在 <code>%LOCALAPPDATA%\TaskbarIsland\kiwivm</code> 下创建 <code>veid.txt</code>，只填入自己的 KiwiVM 实例编号（VEID，纯数字）。如果文件夹不存在，请先创建。保存后重启播放器，再打开本页。</p>
+<button type="button" id="connect" disabled>打开 KiwiVM 登录窗口</button>
+<p id="status" role="status">正在读取同步状态…</p>
+<script>
+  const statusLine = document.querySelector("#status"), button = document.querySelector("#connect");
+  async function refresh() {
+    try {
+      const response = await fetch("/api/kiwivm/status", {cache:"no-store"});
+      if (!response.ok) throw Error();
+      const s = await response.json();
+      const missing = s.status === "missing_instance";
+      document.querySelector("#config").hidden = !missing;
+      button.disabled = missing;
+      if (missing) {
+        statusLine.textContent = "尚未设置有效的实例编号。";
+      } else if (s.updated_at) {
+        const time = new Date(s.updated_at * 1000).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai"});
+        statusLine.textContent = (s.status === "ok" ? "已同步 " : "上次同步 ") + s.used_gb.toFixed(2) + " / " + s.total_gb + " GB，" + s.reset_date + " 重置。北京时间 " + time + (s.needs_login ? "，请重新登录。" : "。");
+      } else {
+        statusLine.textContent = s.login_window_open ? "等待独立窗口中的主面板显示流量…" : s.status === "error" ? "暂时无法读取面板，可重新打开登录窗口。" : "等待连接 KiwiVM。";
+      }
+    } catch { button.disabled = true; statusLine.textContent = "无法连接本机任务栏播放器。"; }
+  }
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const r = await fetch("/api/kiwivm/connect", {method:"POST", headers:{"X-Island-Action":"1"}});
+      if (!r.ok) throw Error();
+      if (!(await r.json()).requested) { await refresh(); return; }
+      button.disabled = false;
+      statusLine.textContent = "正在打开独立登录窗口…";
+    } catch { button.disabled = false; statusLine.textContent = "无法打开登录窗口，请确认任务栏播放器正在运行。"; }
+  };
+  refresh(); setInterval(refresh, 3000);
+</script></html>

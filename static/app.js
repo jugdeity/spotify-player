@@ -251,10 +251,15 @@ paintSave();
 // 面板：额度（只显示正在运行的软件）+ Clash 流量
 const bar = (label, p, c, right) =>
   `<div class="bar" style="--p:${p};--c:${c}"><span>${label}</span><i><u></u></i><span>${right}</span></div>`;
+const resetClock = new Intl.DateTimeFormat("zh-CN", {timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"});
 function agentCard(q) {
-  const c = COLOR[q.key], wk = q.wk, h5 = q.h5;
-  const rows = (h5 ? bar("5小时", h5.used, c, `${h5.used}% · ${h5.left}`) : "") + (wk ? bar("本周", wk.used, c, `${wk.used}% · ${wk.left}`) : "");
-  return `<div class="card"><div class="top"><div class="ring" style="--p:${wk ? wk.used : (h5 ? h5.used : 0)};--c:${c}"><span class="${q.key === "claude" ? "ic-white" : ""}">${IC[q.key]}</span></div>
+  const c = COLOR[q.key], windows = q.windows || [];
+  const rows = windows.map(w => {
+    const reset = w.resets_at ? `北京时间 ${resetClock.format(new Date(w.resets_at * 1000))} 重置` : "重置时间待公布";
+    const remaining = w.resets_at && w.left ? " · 剩余" + w.left.replace(/后重置$/, "") : "";
+    return `<div>${bar(w.label, w.used, c, w.used + "% 已用")}<small class="quota-reset">${reset}${remaining}</small></div>`;
+  }).join("");
+  return `<div class="card"><div class="top"><div class="ring" style="--p:${windows.at(-1)?.used ?? 0};--c:${c}"><span class="${q.key === "claude" ? "ic-white" : ""}">${IC[q.key]}</span></div>
     <div class="m"><b>${q.name}</b></div></div>${rows ? `<div class="bars">${rows}</div>` : `<small style="color:var(--sub)">暂无额度数据</small>`}</div>`;
 }
 function clashCard(s) {
@@ -265,12 +270,28 @@ function clashCard(s) {
     <div class="bars">${bar("↑ 上传", (tot ? Math.round(s.up / tot * 100) : 0), "#4cc9f0", fmt(s.up))}${bar("↓ 下载", (tot ? Math.round(s.down / tot * 100) : 0), "#7b8cff", fmt(s.down))}</div></div>`;
 }
 function v2rayCard(s) {
-  const tot = s.up + s.down;
-  return `<div class="card"><div class="top"><div class="ring" style="--p:${s.percent};--c:#a78bfa"><span class="ic-v2ray"><img src="v2rayn.png"></span></div>
-    <div class="m"><b>V2Ray 流量</b><small class="sub">已用 ${s.percent}% · ${s.reset}</small></div>
-    <div class="spd"><span>↑ ${spd(s.up_speed)}</span><span>↓ ${spd(s.down_speed)}</span></div></div>
-    <div class="nums"><div><small>今日</small><b>${fmt(s.today)}</b></div><div><small>本周期已用</small><b>${fmt(s.used)}</b></div><div><small>套餐 ${fmt(s.total)}</small><b>剩 ${fmt(s.left)}</b></div></div>
-    <div class="bars">${bar("↑ 上传", (tot ? Math.round(s.up / tot * 100) : 0), "#a78bfa", fmt(s.up))}${bar("↓ 下载", (tot ? Math.round(s.down / tot * 100) : 0), "#7b8cff", fmt(s.down))}</div></div>`;
+  const {used_gb: used, total_gb: total, reset_date, updated_at, status, needs_login} = s.kiwivm || {};
+  const hasBill = ["ok", "stale", "error"].includes(status) && Number.isFinite(used) && used >= 0 && Number.isFinite(total) && total >= 0;
+  const percent = hasBill && total > 0 ? Math.min(100, used / total * 100) : 0;
+  const reset = hasBill && /^\d{4}-\d{2}-\d{2}$/.test(reset_date) ? " · " + reset_date + " 重置" : "";
+  const at = new Date(typeof updated_at === "number" ? updated_at * 1000 : updated_at);
+  const lastSync = updated_at && Number.isFinite(at.getTime()) ? " · 北京时间 " + resetClock.format(at) : "";
+  const sync = hasBill ? (status === "ok" ? "已同步" : needs_login ? "请登录，上次同步" : "上次同步") + lastSync :
+    status === "missing_instance" ? "请先设置 KiwiVM 实例号" :
+    status === "error" || status === "stale" ? "KiwiVM 同步失败" : status === "ok" ? "KiwiVM 套餐数据待同步" : "KiwiVM 待连接";
+  const bill = hasBill ? `<div class="nums"><div><small>本周期已用</small><b>${used.toFixed(2)} GB</b></div>
+    <div><small>套餐总量</small><b>${total} GB</b></div><div><small>剩余</small><b>${Math.max(0, total - used).toFixed(2)} GB</b></div></div>` : "";
+
+  const local = s.local_available !== false && [s.today, s.up, s.down, s.up_speed, s.down_speed].every(Number.isFinite);
+  const speed = local ? `<div class="spd" aria-label="本机实时网速"><small>本机实时</small><span>↑ ${spd(s.up_speed)}</span><span>↓ ${spd(s.down_speed)}</span></div>` : "";
+  const transferred = s.up + s.down;
+  const localStats = local ? `本机统计 · 今日 ${fmt(s.today)}<div class="bars">
+    ${bar("↑ 上传", transferred ? s.up / transferred * 100 : 0, "#a78bfa", fmt(s.up))}
+    ${bar("↓ 下载", transferred ? s.down / transferred * 100 : 0, "#7b8cff", fmt(s.down))}</div>` : "本机统计待接入";
+  return `<div class="card"><div class="top"><div class="ring" style="--p:${percent};--c:#a78bfa"><span class="ic-v2ray"><img src="v2rayn.png"></span></div>
+    <div class="m"><b>V2Ray 流量</b><small class="sub">KiwiVM 套餐${reset}</small></div>${speed}</div>${bill}
+    <div class="v2ray-sync"><span>${sync}</span><a href="http://127.0.0.1:8765/kiwivm-setup" target="_blank" rel="noopener" onclick="if(window.pywebview){event.preventDefault();window.pywebview.api?.open_kiwivm_setup?.()}">同步设置</a></div>
+    <div class="v2ray-local">${localStats}</div></div>`;
 }
 async function refreshPanel() {
   const [q, c, v] = await Promise.all([

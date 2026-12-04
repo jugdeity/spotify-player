@@ -3,12 +3,13 @@ import ctypes
 import math
 import threading
 import time
+import webbrowser
 from ctypes import wintypes
 
 import uvicorn
 import webview
 
-from app import db
+from app import db, kiwivm
 
 PORT = 8765
 PLAYER_WIDTH = 387     # 原播放器宽度，也是首次启动时的定位基准
@@ -50,6 +51,11 @@ def island_rect(x=None):
 
 
 class Api:
+    def open_kiwivm_setup(self):
+        if kiwivm.connect():
+            return True
+        return webbrowser.open(f"http://127.0.0.1:{PORT}/kiwivm-setup")
+
     def set_extra(self, h):
         """前端上报展开面板的高度，窗口随之向上伸缩。"""
         global EXTRA
@@ -216,4 +222,7 @@ if __name__ == "__main__":
         ctypes.windll.dwmapi.DwmSetWindowAttribute(form.Handle.ToInt32(), 38, ctypes.byref(ctypes.c_int(1)), 4)
         threading.Thread(target=keep_on_top, daemon=True).start()
 
-    webview.start(make_glass, win)
+    try:
+        webview.start(make_glass, win)
+    finally:
+        kiwivm.stop()

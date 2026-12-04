@@ -3,7 +3,7 @@
 v2rayN 开 TUN 时由 sing-box 接管全部流量，并开着 Clash 兼容接口（127.0.0.1:10814，无密码）；
 xray 自带的统计 API 默认关闭，所以读 sing-box 的 /connections。每条连接带出站标记，只累计走节点（非 direct）的。
 接口只给“当前存活连接”的累计字节，所以每秒轮询、按连接 id 算增量；连接在两次轮询之间关闭时，最后不到 1 秒的流量会漏计。
-套餐与重置日同 Clash（1 TB，每月 28 日）。
+任务栏的套餐、已用量和重置日期来自 KiwiVM；本机连接计数用于网速与收发明细。
 """
 import json
 import threading
@@ -11,8 +11,8 @@ import time
 import urllib.request
 from datetime import date
 
-from . import db
-from .clash import TOTAL, cycle_start, next_reset
+from . import db, kiwivm
+from .clash import cycle_start
 
 API = "http://127.0.0.1:10814"
 KEYS = ("v2ray_cycle", "v2ray_day", "v2ray_up", "v2ray_down", "v2ray_today")
@@ -74,15 +74,16 @@ def poll():
 
 
 def stats():
-    if _speed is None or _st is None:
-        return None
-    up, down = _st["v2ray_up"], _st["v2ray_down"]
-    used = up + down
-    nr = next_reset()
-    return {"up": up, "down": down, "used": used, "total": TOTAL, "left": max(TOTAL - used, 0),
-            "percent": round(used / TOTAL * 100), "today": _st["v2ray_today"],
-            "reset": f"{nr.month}/{nr.day} 重置",
-            "up_speed": round(_speed[0]), "down_speed": round(_speed[1])}
+    bill = kiwivm.stats()
+    speed, local = _speed, _st
+    used = round(bill["used_gb"] * 1024**3) if bill["used_gb"] is not None else None
+    total = round(bill["total_gb"] * 1024**3) if bill["total_gb"] is not None else None
+    return {"kiwivm": bill, "local_available": speed is not None and local is not None,
+            "used": used, "total": total, "left": max(0, total - used) if total and used is not None else None,
+            "percent": round(used * 100 / total) if total and used is not None else None,
+            "reset": bill["reset_date"], "today": local["v2ray_today"] if local else None,
+            "up": local["v2ray_up"] if local else None, "down": local["v2ray_down"] if local else None,
+            "up_speed": round(speed[0]) if speed else None, "down_speed": round(speed[1]) if speed else None}
 
 
 def loop():

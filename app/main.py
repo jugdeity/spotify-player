@@ -12,10 +12,12 @@ from fastapi.staticfiles import StaticFiles
 
 from . import clash, cover, db, lyric, media, spotify_image_cache, spotify_playlist, v2ray
 from . import quota as quota_src
+from . import kiwivm
 from .spotify_preview import router as spotify_router
 
 app = FastAPI()
 app.include_router(spotify_router)
+app.include_router(kiwivm.router)
 db.init()
 
 
@@ -28,8 +30,8 @@ def _quota_loop():
     while True:
         try:
             on = quota_src.running()
-            real = {q["key"]: q for q in [quota_src.claude(), quota_src.codex()] if q}
-            _quota_cache = [real.get(k, {"key": k, "name": k.capitalize(), "h5": None, "wk": None}) for k in ("claude", "codex") if k in on]
+            _quota_cache = [fetch() or {"key": key, "name": key.capitalize(), "windows": [], "h5": None, "wk": None}
+                            for key, fetch in (("claude", quota_src.claude), ("codex", quota_src.codex)) if key in on]
         except Exception:
             pass
         time.sleep(5)
@@ -39,7 +41,13 @@ def _quota_loop():
 def _start():
     clash.start()
     v2ray.start()
+    kiwivm.start()
     threading.Thread(target=_quota_loop, daemon=True).start()
+
+
+@app.on_event("shutdown")
+def _stop():
+    kiwivm.stop()
 
 
 async def _track_with_cover():

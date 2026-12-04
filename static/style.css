@@ -61,6 +61,7 @@ html,body{background:transparent;overflow:hidden;font:12px "Segoe UI","Microsoft
 .bar i{height:6px;border-radius:3px;background:var(--track);position:relative;overflow:hidden}
 .bar u{position:absolute;left:0;top:0;bottom:0;width:calc(var(--p)*1%);background:var(--c);border-radius:3px}
 .bar span:last-child{text-align:right;color:var(--sub)}
+.quota-reset{display:block;margin-top:3px;font-size:10px;text-align:right;color:var(--sub);font-variant-numeric:tabular-nums}
 .top small.sub{display:block}
 .spd{display:grid;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;color:var(--sub)}
 .nums{display:flex;gap:14px;margin-top:8px}.nums div{flex:1}.nums small{display:block;color:var(--sub);font-size:10px}.nums b{font-size:15px}
@@ -69,3 +70,6 @@ html,body{background:transparent;overflow:hidden;font:12px "Segoe UI","Microsoft
 .slide .lab{color:var(--sub);font-size:10px}
 .slide input{flex:1;accent-color:var(--fg);height:4px}
 .slide em{font-style:normal;width:34px;text-align:right}
+.v2ray-sync{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;font-size:10px;color:var(--sub)}
+.v2ray-sync a{color:var(--fg);font-size:11px;padding:3px 0;text-underline-offset:2px;white-space:nowrap}
+.v2ray-local{margin-top:5px;padding-top:7px;border-top:1px solid var(--track);color:var(--sub);font-size:11px}

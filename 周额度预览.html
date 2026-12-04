@@ -1,0 +1,79 @@
+<!doctype html><html lang="zh-CN" class="dark" style="--h:0.45;--k:0.55"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>周额度预览</title><style>/* 液态玻璃：--h 为雾化程度 0~1（0 全透明，1 不透明）；坐标按参考图实测（药丸 387×51） */
+:root{--h:.25;--k:.55;--kf:1;--fg:#000;--sub:rgba(0,0,0,.62);--btn:rgba(60,60,60,.55);--veil:255,255,255;--edge:rgba(255,255,255,.75);--chip:rgba(255,255,255,.55);--track:rgba(0,0,0,.14);--vt:rgba(0,0,0,.18);--vf:rgba(110,110,115,.95)}
+:root.dark{--kf:.5;--fg:#fff;--sub:rgba(255,255,255,.7);--btn:rgba(255,255,255,.6);--veil:36,36,40;--edge:rgba(255,255,255,.28);--chip:rgba(255,255,255,.26);--track:rgba(255,255,255,.2);--vt:rgba(255,255,255,.22);--vf:rgba(190,190,195,.95)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:transparent;overflow:hidden;font:12px "Segoe UI","Microsoft YaHei",sans-serif;user-select:none;color:var(--fg)}
+#root{position:absolute;left:0;bottom:0;width:423px}
+.glass{background:rgba(var(--veil),calc(var(--h)*.95));
+  box-shadow:inset 0 0 0 1px var(--edge),inset 1px 2px 3px rgba(255,255,255,.5),inset -1px -2px 3px rgba(255,255,255,.2)}
+#pill{position:relative;width:423px;height:40px;border-radius:20px}
+.cover{position:absolute;left:14px;top:6px;width:28px;height:28px;border-radius:6px;background:#f6f6f6 center/cover no-repeat;box-shadow:0 1px 3px #0003;display:grid;place-items:center;color:#bbb;font-size:16px}
+.cover img{width:28px;height:28px;display:block}
+.cover.has img{display:none}
+.cover:not(.has){background:none;box-shadow:none}
+.txt{position:absolute;left:52px;top:0;width:190px;height:40px;display:flex;flex-direction:column;justify-content:center;line-height:16px;font-size:14px;cursor:grab}
+.t1,.t2{white-space:nowrap;overflow:hidden}
+.t1{font-weight:600}.t2{color:var(--fg)}
+.t1 span{display:inline-block}
+.t1.roll span{animation:roll var(--dur) linear infinite}
+@keyframes roll{0%,15%{transform:translateX(0)}100%{transform:translateX(-50%)}}
+#pill .transport{position:absolute;left:249px;top:0;--glyph:#26323c;--glyph-lit:#103d31;--glass:227 242 249;--shadow:45 63 76;--rim:255 255 255;--focus:#167aaf}
+.dark #pill .transport{--glyph:#f3f7fa;--glyph-lit:#c3ffe3;--glass:127 151 169;--shadow:3 10 17;--rim:222 240 251;--focus:#8bd6ff}
+#pill .key{cursor:pointer}
+/* 音量条：歌名右侧（左喇叭 + 5px 胶囊轨道） */
+.t1{width:54px}
+.t1 small{font-size:10px}
+.vol{position:absolute;left:113px;top:6px;width:118px;height:16px;display:flex;align-items:center;gap:7px;cursor:pointer;touch-action:none;color:var(--vf)}
+.vol .tr{position:relative;flex:1;height:5px;border-radius:2.5px;background:var(--vt);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.18)}
+.vol .f{position:absolute;left:0;top:0;bottom:0;width:calc(var(--p)*1%);background:var(--vf);border-radius:2.5px 0 0 2.5px}
+.vol .f.full{border-radius:2.5px}
+/* 歌词：歌名下方、歌手右侧 */
+.t2{font-size:11px;width:60px;overflow:hidden;white-space:nowrap;-webkit-mask:linear-gradient(90deg,#000 88%,transparent);mask:linear-gradient(90deg,#000 88%,transparent)}
+.t2.roll{-webkit-mask:linear-gradient(90deg,transparent,#000 8%,#000 90%,transparent);mask:linear-gradient(90deg,transparent,#000 8%,#000 90%,transparent)}
+.t2 span{display:inline-block;will-change:transform}
+.t2.roll span{animation:aloop var(--ad) linear infinite}
+@keyframes aloop{from{transform:translate3d(0,0,0)}to{transform:translate3d(-50%,0,0)}}
+.lrc{position:absolute;left:113px;top:22px;width:118px;height:16px;overflow:hidden;font-size:12px;line-height:16px;white-space:nowrap;color:var(--sub)}
+.lrc span{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:top;will-change:transform,opacity;animation:lin .4s cubic-bezier(.2,.8,.3,1) both}
+.lrc span.long{animation:lin .4s cubic-bezier(.2,.8,.3,1) both,lscroll var(--d) linear var(--delay,0s) both}
+.lrc span.out{position:absolute;left:0;top:0;animation:lout .3s ease-in forwards}
+@keyframes lin{from{opacity:0;transform:translate3d(0,8px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes lout{from{opacity:1;transform:translate3d(0,0,0)}to{opacity:0;transform:translate3d(0,-8px,0)}}
+@keyframes lscroll{0%,10%{transform:translate3d(0,0,0)}88%,100%{transform:translate3d(var(--x),0,0)}}
+/* 展开面板 */
+#panel{position:relative;width:387px;padding:14px;border-radius:26px;margin-bottom:8px;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.55),inset 2px 2px 3px rgba(255,255,255,.9),inset -2px -2px 3px rgba(0,0,0,.2)}
+#panel::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0) 30%)}
+#panel{clip-path:inset(100% 0 0 0 round 26px);transition:clip-path .4s cubic-bezier(.3,.9,.3,1)}
+#panel.show{clip-path:inset(0 0 0 0 round 26px)}
+#panel.hidden{display:none}
+.sec{font-size:11px;color:var(--sub);margin:2px 4px 8px;display:flex;justify-content:space-between}
+.card{padding:10px 12px;border-radius:16px;background:rgba(255,255,255,calc(var(--k)*var(--kf)));margin-bottom:8px}
+.top{display:flex;align-items:center;gap:10px}
+.top .m{flex:1}.top b{font-size:14px}.top small{color:var(--sub);font-size:11px}
+.ring{--p:0;--c:#d97757;width:38px;height:38px;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--track) 0);display:grid;place-items:center;flex:none}
+.ring>span{width:30px;height:30px;border-radius:50%;background:#14161e;display:grid;place-items:center;font-size:12px;color:#fff}
+.ring svg{width:16px;height:16px}
+.ring>span.ic-white{background:#fff}.ic-claude{width:20px;height:20px;display:block}
+.ring>span.ic-clash,.ring>span.ic-v2ray{background:none;overflow:hidden}.ic-clash img,.ic-v2ray img{width:30px;height:30px;display:block}
+.bars{margin-top:8px;display:grid;gap:6px}
+.bar{display:grid;grid-template-columns:48px 1fr 104px;align-items:center;gap:8px;font-size:11px}
+.bar i{height:6px;border-radius:3px;background:var(--track);position:relative;overflow:hidden}
+.bar u{position:absolute;left:0;top:0;bottom:0;width:calc(var(--p)*1%);background:var(--c);border-radius:3px}
+.bar span:last-child{text-align:right;color:var(--sub)}
+.quota-reset{display:block;margin-top:3px;font-size:10px;text-align:right;color:var(--sub);font-variant-numeric:tabular-nums}
+.top small.sub{display:block}
+.spd{display:grid;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;color:var(--sub)}
+.nums{display:flex;gap:14px;margin-top:8px}.nums div{flex:1}.nums small{display:block;color:var(--sub);font-size:10px}.nums b{font-size:15px}
+.slide{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:16px;background:transparent;font-size:12px}
+.slide.cs{margin-bottom:8px}
+.slide .lab{color:var(--sub);font-size:10px}
+.slide input{flex:1;accent-color:var(--fg);height:4px}
+.slide em{font-style:normal;width:34px;text-align:right}
+
+body{min-height:100vh;display:grid;place-items:center;background:#242529}
+.preview{max-width:100vw;padding:12px}
+#panel{width:min(387px,calc(100vw - 24px));margin:0;transition:none}
+#panel .card:last-child{margin-bottom:0}
+</style><main class="preview"><div id="panel" class="glass show"><div class="card"><div class="top"><div class="ring" style="--p:40;--c:#e5e7eb"><span class=""><svg viewBox="0 0 24 24" fill="none" stroke="#e5e7eb" stroke-width="2.6" stroke-linecap="round"><path d="M4 7l5 5-5 5M12 18h8"></path></svg></span></div>
+    <div class="m"><b>Codex</b> <small>模拟数据</small></div></div><div class="bars"><div><div class="bar" style="--p:40;--c:#e5e7eb"><span>周额度</span><i><u></u></i><span>40% 已用</span></div><small class="quota-reset">北京时间 06/08 12:00:00 重置 · 剩余3天</small></div></div></div></div></main></html>

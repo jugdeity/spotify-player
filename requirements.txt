@@ -4,6 +4,7 @@ pywebview
 pycaw
 pywin32
 ccl_chromium_reader @ git+https://github.com/cclgroupltd/ccl_chromium_reader.git@b51a01c913799f5af2735f964d4627275369e90e
+playwright
 winrt-runtime
 winrt-Windows.Media.Control
 winrt-Windows.Storage.Streams
