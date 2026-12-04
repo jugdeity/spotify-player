@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>歌单加号预览 · 灵动岛</title>
+<link rel="stylesheet" href="static/spotify-buttons.css">
+<style>
+  :root {
+    color-scheme: light;
+    font-family: Inter, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    --page: #f5f6f5; --paper: #fff; --ink: #1c2327; --muted: #526068;
+    --line: #d8dddf; --soft: #edf0f0; --accent: #236b58; --focus: #167aaf;
+    --studio: linear-gradient(144deg, #e9eced 2%, #d6dcdf 39%, #c4ccd0 67%, #e1e5e6 100%);
+    --reflection: linear-gradient(124deg, transparent 28%, rgb(255 255 255 / .28) 37%, rgb(255 255 255 / .48) 42%, transparent 53%);
+    --fg: #000; --btn: rgba(60,60,60,.55); --glyph: #26323c; --glyph-lit: #103d31;
+    --glass: 227 242 249; --shadow: 45 63 76; --rim: 255 255 255;
+    --shelf: #e8ebeb; --switch: #fff; --rail: #4f5e66;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #14181b; --paper: #1c2125; --ink: #eff2f3; --muted: #adb7bd;
+    --line: #353d42; --soft: #282f33; --accent: #a2dcc9; --focus: #8bd6ff;
+    --studio: linear-gradient(144deg, #3b4349 2%, #343d43 39%, #252e35 67%, #40494e 100%);
+    --reflection: linear-gradient(124deg, transparent 28%, rgb(213 227 236 / .05) 37%, rgb(213 227 236 / .12) 42%, transparent 53%);
+    --fg: #fff; --btn: rgba(255,255,255,.6); --glyph: #f3f7fa; --glyph-lit: #c3ffe3;
+    --glass: 127 151 169; --shadow: 3 10 17; --rim: 222 240 251;
+    --shelf: #30383d; --switch: #455057; --rail: #aebbc1;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  button, input { font: inherit; }
+  button { color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+  button, label { touch-action: manipulation; }
+  svg { display: block; }
+  .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .sprite, .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  [hidden] { display: none !important; }
+  .wrap { width: min(1248px, calc(100% - clamp(32px, 8vw, 132px))); margin-inline: auto; }
+  header { border-bottom: 1px solid var(--line); }
+  .mast { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .brand { display: flex; align-items: center; gap: 11px; font-size: 15px; font-weight: 650; }
+  .brand-mark { width: 28px; height: 28px; border-radius: 9px; display: flex; gap: 2px; align-items: center; justify-content: center; background: var(--ink); color: var(--page); }
+  .brand-mark i { width: 2px; height: 7px; background: currentColor; border-radius: 2px; transform: rotate(12deg); }
+  .brand-mark i:nth-child(2) { height: 13px; } .brand-mark i:nth-child(3) { height: 17px; }
+  .brand-mark i:nth-child(4) { height: 10px; }
+  .brand small { margin-left: 4px; padding-left: 14px; border-left: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 450; }
+  .mode { display: flex; padding: 3px; border: 1px solid var(--line); background: var(--soft); border-radius: 20px; }
+  .mode button { display: flex; align-items: center; gap: 6px; border: 0; border-radius: 16px; padding: 5px 12px; background: transparent; color: var(--muted); font-size: 12px; }
+  .mode button[aria-pressed="true"] { background: var(--switch); color: var(--ink); box-shadow: 0 1px 3px rgb(20 33 40 / .13); }
+  .mode .icon { width: 14px; height: 14px; }
+  main { padding: clamp(28px, 5vh, 56px) 0 34px; }
+  h1, h2, p { margin: 0; }
+  .intro { margin-bottom: clamp(25px, 3.8vh, 42px); }
+  h1 { font-size: clamp(32px, 4vw, 55px); line-height: 1.22; font-weight: 600; letter-spacing: -.015em; }
+  .intro p { margin-top: 13px; color: var(--muted); font-size: 14px; line-height: 1.65; }
+  .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(12px, 1.45vw, 22px); }
+  .sample { min-width: 0; position: relative; border: 1px solid var(--line); border-radius: 21px; background: var(--paper); }
+  .sample.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .stage { position: relative; display: grid; place-items: center; min-height: clamp(154px, 14vw, 203px); isolation: isolate; border-radius: 20px 20px 0 0; overflow: hidden; background: var(--studio); }
+  .stage::before { content: ""; position: absolute; inset: 0; background: var(--reflection); pointer-events: none; }
+  .stage .transport { zoom: var(--zoom, 2); }
+  .card-label { display: grid; grid-template-columns: 1fr 22px; align-items: center; column-gap: 10px; padding: 19px 20px 18px; cursor: pointer; }
+  .card-label strong { font-size: 21px; letter-spacing: -.015em; font-weight: 600; }
+  .card-label small { grid-column: 1 / -1; margin-top: 7px; color: var(--muted); font-size: 12px; line-height: 1.65; }
+  .choice { display: grid; place-items: center; width: 18px; height: 18px; justify-self: end; color: var(--paper); border: 1px solid var(--line); border-radius: 50%; }
+  .choice .icon { width: 12px; height: 12px; stroke-width: 2.4; visibility: hidden; }
+  .card-label input:checked ~ .choice { background: var(--accent); border-color: var(--accent); }
+  .card-label input:checked ~ .choice .icon { visibility: visible; }
+  .card-label input:focus-visible ~ .choice { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+  .live-link { color: var(--accent); text-underline-offset: 3px; }
+
+  .actual { margin-top: clamp(26px, 4vh, 44px); border: 1px solid var(--line); border-radius: 20px; background: var(--paper); overflow: hidden; }
+  .actual-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 21px; }
+  .actual-title { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  h2 { font-size: 16px; font-weight: 650; }
+  .measure { color: var(--muted); font: 11px ui-monospace, Consolas, monospace; }
+  .destination { text-decoration: none; display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+  .destination b { color: var(--ink); }
+  .dock { min-height: 104px; display: grid; grid-template-columns: minmax(0,1fr); align-items: center; justify-items: center; padding: 15px 8px; background: var(--shelf); }
+  .player-fit { width: min(423px, 100%); height: 40px; display: grid; place-items: center; grid-template-columns: minmax(0,1fr); }
+  .player { width: 423px; height: 40px; position: relative; transform: scale(var(--fit, 1)); transform-origin: center; border-radius: 20px; color: var(--ink); background: linear-gradient(155deg, rgb(var(--rim) / .36), transparent 63%), rgb(var(--glass) / .24);
+    box-shadow: inset 0 0 0 1px rgb(var(--rim) / .65), inset 1px 1px 2px rgb(var(--rim) / .70), inset -1px -1px 1.8px rgb(var(--shadow) / .20), 0 1px 3px rgb(var(--shadow) / .12); }
+  .player .transport { position: absolute; top: 0; left: 249px; }
+  .album { position: absolute; top: 6px; left: 14px; width: 28px; height: 28px; border-radius: 6px; overflow: hidden;
+    background: radial-gradient(circle at 66% 28%, #e6ede1 0 9%, transparent 10%), linear-gradient(155deg, transparent 48%, #698e8c 49% 61%, #294c58 62% 72%, #74979b 73% 77%, #294859 78%), linear-gradient(#65818c, #b5c6bb);
+    box-shadow: inset 0 0 0 1px #fff3, 0 1px 2px #1b292d33; }
+  .track-title, .artist, .lyric { position: absolute; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track-title { left: 52px; top: 4px; width: 58px; font-size: 13px; line-height: 17px; font-weight: 650; }
+  .artist { left: 52px; top: 22px; width: 57px; color: var(--muted); font-size: 10px; line-height: 13px; }
+  .lyric { left: 114px; top: 22px; width: 116px; color: var(--muted); font-size: 10px; line-height: 13px; }
+  .volume { position: absolute; left: 114px; top: 5px; width: 112px; height: 15px; display: flex; align-items: center; gap: 5px; color: var(--muted); }
+  .volume .icon { flex: none; width: 12px; height: 12px; }
+  .volume input { appearance: none; flex: 1; min-width: 0; height: 14px; margin: 0; border-radius: 5px; background: transparent; cursor: pointer; }
+  .volume input::-webkit-slider-runnable-track { height: 3px; border-radius: 4px; background: linear-gradient(to right, var(--rail) var(--vol, 58%), rgb(var(--shadow) / .19) 0); }
+  .volume input::-moz-range-track { height: 3px; border-radius: 4px; background: linear-gradient(to right, var(--rail) var(--vol, 58%), rgb(var(--shadow) / .19) 0); }
+  .volume input::-webkit-slider-thumb { appearance: none; width: 7px; height: 7px; border-radius: 50%; margin-top: -2px; background: var(--rail); }
+  .volume input::-moz-range-thumb { width: 7px; height: 7px; border: 0; border-radius: 50%; background: var(--rail); }
+  .caption { margin: 12px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+  @media (max-width: 780px) {
+    .gallery { grid-template-columns: 1fr; }
+    .sample { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); }
+    .stage { min-height: 125px; border-radius: 20px 0 0 20px; }
+    .card-label { align-content: center; padding: 16px; }
+  }
+  @media (max-width: 520px) {
+    .mast { min-height: 55px; } .brand small { display: none; }
+    .gallery { gap: 13px; }
+    .sample { display: block; }
+    .stage { min-height: 115px; border-radius: 20px 20px 0 0; }
+    .card-label { padding: 12px 16px; } .card-label strong { font-size: 17px; } .card-label small { margin-top: 4px; }
+    .actual-head { padding: 12px; } .actual-title { gap: 4px 8px; }
+    .dock { min-height: 78px; } .mode button { padding: 5px 9px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.7"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M20.5 14.3A8.8 8.8 0 0 1 9.7 3.5a8.8 8.8 0 1 0 10.8 10.8Z"/></symbol>
+  <symbol id="check" viewBox="0 0 20 20"><path d="m4 10 4 4 8-8"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><path d="M4 6h15M4 11h11M4 16h6m7 1.5V10l4-1"/><ellipse cx="15" cy="18" rx="2.2" ry="1.7"/></symbol>
+  <symbol id="speaker" viewBox="0 0 20 20"><path d="M2.5 8h3.1l4-3.4v10.8l-4-3.4H2.5zm10.4-.8a4 4 0 0 1 0 5.6m2.3-7.8a7.2 7.2 0 0 1 0 10"/></symbol>
+      </svg>
+<header>
+  <div class="wrap mast">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>灵动岛<small>播放器外观预览</small></div>
+    <div class="mode" role="group" aria-label="系统外观">
+      <button type="button" data-mode="light" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#sun"/></svg>浅色</button>
+      <button type="button" data-mode="dark" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#moon"/></svg>深色</button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="intro">
+    <h1>液态玻璃播放按钮</h1>
+    <p>选一款加号，将 Spotify 当前歌曲加入你的 Jugdeity 歌单。</p>
+  </div>
+  <section class="gallery" aria-label="三款按钮样式">
+    <article class="sample" data-style="lens">
+      <div class="stage"></div>
+      <label class="card-label"><input class="visually-hidden" type="radio" name="style" value="lens" aria-label="圆透镜"><strong>圆透镜</strong><span class="choice" aria-hidden="true"><svg class="icon"><use href="#check"/></svg></span><small>独立圆形加号，边缘带一圈高光。</small></label>
+    </article>
+    <article class="sample" data-style="ribbon">
+      <div class="stage"></div>
+      <label class="card-label"><input class="visually-hidden" type="radio" name="style" value="ribbon" aria-label="连弧胶囊"><strong>连弧胶囊</strong><span class="choice" aria-hidden="true"><svg class="icon"><use href="#check"/></svg></span><small>细线勾出胶囊轮廓，内部透出播放器的底色。</small></label>
+    </article>
+    <article class="sample" data-style="facet">
+      <div class="stage"></div>
+      <label class="card-label"><input class="visually-hidden" type="radio" name="style" value="facet" aria-label="方晶键帽"><strong>方晶键帽</strong><span class="choice" aria-hidden="true"><svg class="icon"><use href="#check"/></svg></span><small>烟晶方键配白色加号，按下时微微下沉。</small></label>
+    </article>
+  </section>
+  <section class="actual" aria-labelledby="actual-heading">
+    <div class="actual-head">
+      <div class="actual-title"><h2 id="actual-heading">任务栏实尺寸</h2><span class="measure" id="measure">423 × 40 px</span></div>
+      <a class="destination" href="https://open.spotify.com/playlist/3wn6q9nTrCaP0Cxa45qIG7" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="#list"/></svg>目标歌单 <b>Jugdeity ↗</b></a>
+    </div>
+    <div class="dock">
+      <div class="player-fit"><div class="player" id="player">
+        <span class="album" aria-hidden="true"></span><b class="track-title" id="title">Spotify</b><span class="artist" id="artist"></span><span class="lyric" id="lyric">等待读取当前歌曲</span>
+        <label class="volume"><svg class="icon" aria-hidden="true"><use href="#speaker"/></svg><input type="range" id="volume" min="0" max="100" value="58" aria-label="演示音量"></label>
+      </div></div>
+    </div>
+  </section>
+  <p class="caption" id="now-track">正在读取 Spotify…</p>
+  <p class="caption" id="caption" role="status" aria-live="polite"></p>
+  <p class="caption" id="file-help" hidden><a class="live-link" href="http://127.0.0.1:18765/">打开连接 Spotify 的预览</a>。如果服务已关闭，双击同目录的「启动Spotify预览.pyw」。</p>
+</main>
+<script src="static/spotify-buttons.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const designs = { lens: "圆透镜", ribbon: "连弧胶囊", facet: "方晶键帽" };
+  const live = location.protocol === "http:" && ["127.0.0.1", "localhost"].includes(location.hostname);
+  let song = null, confirmed = false, pending = false, readVersion = 0, lastAppliedRead = 0;
+  const samples = [...document.querySelectorAll(".sample")];
+  const groups = [];
+
+  function styleGroup(group, style) {
+    group.dataset.addStyle = style;
+    group.setAttribute("aria-label", designs[style] + "加号与播放控件");
+  }
+  function mount(container, style) {
+    const group = createSpotifyButtons();
+    styleGroup(group, style ?? group.dataset.addStyle);
+    container.append(group);
+    groups.push(group);
+    return group;
+  }
+  samples.forEach(sample => mount(sample.querySelector(".stage"), sample.dataset.style));
+  const actualGroup = mount($("player"));
+  choose(actualGroup.dataset.addStyle);
+  function choose(style) {
+    for (const sample of samples) {
+      const active = sample.dataset.style === style;
+      sample.classList.toggle("selected", active);
+      sample.querySelector("input").checked = active;
+    }
+    styleGroup(actualGroup, style);
+  }
+  function setButtonLabel(button, text) {
+    button.setAttribute("aria-label", text);
+    button.title = text;
+  }
+  function render() {
+    $("title").textContent = song?.title || "Spotify";
+    $("artist").textContent = song?.artist || "";
+    $("lyric").textContent = song ? (song.playing ? "正在播放" : "已暂停") : "等待 Spotify";
+    $("now-track").textContent = song ? "当前歌曲　" + song.title + " · " + song.artist : (live ? "请在 Spotify 桌面客户端播放一首歌。" : "本地文件可比较外观，实时预览可写入 Spotify。");
+    for (const group of groups) {
+      group.classList.toggle("playing", !!song?.playing);
+      group.classList.toggle("saved", confirmed);
+      setButtonLabel(group.querySelector('[data-act="toggle"]'), song?.playing ? "暂停" : "播放");
+      const key = group.querySelector('[data-act="save"]');
+      key.disabled = pending || (live && (!song || confirmed));
+      key.setAttribute("aria-pressed", song && confirmed === null ? "mixed" : String(confirmed === true));
+      key.setAttribute("aria-busy", String(pending));
+      setButtonLabel(key, confirmed ? "Spotify 已确认加入 Jugdeity" : confirmed === null ? "核对并加入 Jugdeity" : "将当前歌曲加入 Jugdeity");
+    }
+  }
+  async function refresh() {
+    if (!live || pending) return;
+    const version = ++readVersion;
+    try {
+      const data = await spotifyRequest("current");
+      if (version < lastAppliedRead || pending) return;
+      lastAppliedRead = version;
+      song = data.song;
+      confirmed = typeof data.playlist_member === "boolean" ? data.playlist_member : null;
+      render();
+    } catch {
+      if (version < lastAppliedRead || pending) return;
+      lastAppliedRead = version;
+      song = null; confirmed = false; render();
+      $("now-track").textContent = "无法连接本机播放器，请重新打开「启动Spotify预览.pyw」。";
+    }
+  }
+  async function act(action) {
+    if (!live) { location.assign("http://127.0.0.1:18765/"); return; }
+    if (pending || (action === "save" && (!song || confirmed))) return;
+    pending = true; lastAppliedRead = ++readVersion; render();
+    try {
+      if (action === "save") {
+        $("caption").textContent = "正在将《" + song.title + "》加入 Jugdeity…";
+        const result = await spotifyRequest("add", {title: song.title, artist: song.artist});
+        confirmed = ["exists", "added"].includes(result.state);
+        $("caption").textContent = result.state === "added" ? "《" + result.title + "》已加入「" + result.playlist + "」。" :
+          result.state === "exists" ? "《" + result.title + "》已在「" + result.playlist + "」里。" :
+          "已向 Spotify 提交《" + result.title + "》，尚未收到确认，请在歌单中核对。";
+      } else {
+        await spotifyRequest("control/" + action, {});
+        $("caption").textContent = "";
+      }
+    } catch (error) {
+      $("caption").textContent = error.message || "无法连接 Spotify。";
+    } finally {
+      pending = false; render(); await refresh();
+    }
+  }
+  for (const group of groups) {
+    group.addEventListener("click", event => {
+      const key = event.target.closest(".key");
+      if (!key) return;
+      if (group !== actualGroup) choose(group.dataset.addStyle);
+      act(key.dataset.act);
+    });
+  }
+  samples.forEach(sample => {
+    sample.querySelector("input").addEventListener("change", () => choose(sample.dataset.style));
+    sample.querySelector(".stage").addEventListener("click", event => {
+      if (!event.target.closest(".key")) choose(sample.dataset.style);
+    });
+  });
+  const modeButtons = [...document.querySelectorAll("[data-mode]")];
+  function setMode(mode) {
+    document.documentElement.dataset.theme = mode;
+    modeButtons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
+  }
+  modeButtons.forEach(button => button.addEventListener("click", () => setMode(button.dataset.mode)));
+  setMode("dark");
+  $("file-help").hidden = live;
+  if (!live) $("caption").textContent = "从实时预览点加号，就会添加到 Spotify 的 Jugdeity 歌单。";
+  $("volume").addEventListener("input", event => event.target.style.setProperty("--vol", event.target.value + "%"));
+  const sizing = new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+      if (target.classList.contains("stage")) {
+        target.style.setProperty("--zoom", Math.min(2.2, (contentRect.width - 28) / 167));
+      } else {
+        const fit = Math.min(1, contentRect.width / 423);
+        target.style.setProperty("--fit", fit);
+        $("measure").textContent = (fit < .999 ? "适宽 · " : "") + "423 × 40 px";
+      }
+    }
+  });
+  samples.forEach(sample => sizing.observe(sample.querySelector(".stage")));
+  sizing.observe(document.querySelector(".player-fit"));
+  render();
+  if (live) { refresh(); setInterval(refresh, 2000); }
+</script>
+</body>
+</html>

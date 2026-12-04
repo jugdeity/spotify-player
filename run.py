@@ -11,7 +11,8 @@ import webview
 from app import db
 
 PORT = 8765
-W, H = 387, 40         # 灵动岛（药丸）尺寸，按参考图
+PLAYER_WIDTH = 387     # 原播放器宽度，也是首次启动时的定位基准
+W, H = PLAYER_WIDTH + 36, 40  # 歌单加号在右端单独占位
 EXTRA = 0              # 展开面板时向上增加的高度（前端上报）
 X_RATIO = 0.55         # 水平位置：屏幕宽度的比例（截图红框在中间偏右）
 TITLE = "TaskbarIsland"
@@ -38,11 +39,11 @@ def island_rect(x=None):
     r = wintypes.RECT()
     user32.GetWindowRect(user32.FindWindowW("Shell_TrayWnd", None), ctypes.byref(r))
     scale = user32.GetDpiForSystem() / 96
-    # 向上取整：窗口不能比网页内容窄，否则药丸右端的描边会被裁掉（150% 时 387×1.5=580.5）
+    # 向上取整：窗口不能比网页内容窄，否则药丸右端的描边会被裁掉
     w, h0 = math.ceil(W * scale), math.ceil(H * scale)
     ex = math.ceil(EXTRA * scale)
     if x is None:
-        x = int(r.left + (r.right - r.left) * X_RATIO - w / 2)
+        x = int(r.left + (r.right - r.left) * X_RATIO - math.ceil(PLAYER_WIDTH * scale) / 2)
     x = max(r.left, min(x, r.right - w))  # 限制在任务栏内
     y = r.top + (r.bottom - r.top - h0) // 2 - ex  # 药丸垂直居中于任务栏，面板向上长
     return x, y, w, h0 + ex

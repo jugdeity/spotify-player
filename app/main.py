@@ -1,15 +1,21 @@
+import asyncio
+import json
+import re
 import threading
 import time
 import winreg
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import clash, cover, db, lyric, media, v2ray
+from . import clash, cover, db, lyric, media, spotify_image_cache, spotify_playlist, v2ray
 from . import quota as quota_src
+from .spotify_preview import router as spotify_router
 
 app = FastAPI()
+app.include_router(spotify_router)
 db.init()
 
 
@@ -36,14 +42,53 @@ def _start():
     threading.Thread(target=_quota_loop, daemon=True).start()
 
 
-@app.get("/api/media")
-async def get_media():
+async def _track_with_cover():
     m = await media.info()
     if m:
+        is_spotify = "spotify" in (m.get("app") or "").lower()
+        m["cover"], m["cover_pending"] = cover.artwork(m["title"], m["artist"], is_spotify)
+    return m
+
+
+@app.get("/api/media")
+async def get_media():
+    m = await _track_with_cover()
+    if m:
+        is_spotify = "spotify" in (m.get("app") or "").lower()
+        if is_spotify:
+            m["preload_covers"] = cover.preload_next(m["title"], m["artist"])
+        m["playlist_member"] = None
+        if is_spotify and m.get("title") and m.get("artist"):
+            m["playlist_member"] = await asyncio.to_thread(spotify_playlist.current_membership, m["title"], m["artist"])
         m["liked"] = db.is_liked(m["title"], m["artist"])
-        m["cover"] = cover.get(m["title"], m["artist"])
         m["lyric"], m["lyric_dur"], m["lyric_at"] = lyric.current(m["title"], m["artist"], m["playing"], m.get("pos"))
     return m
+
+
+@app.get("/api/cover/spotify/{image_id}")
+def spotify_cover(image_id: str):
+    if not re.fullmatch(r"[0-9a-f]{40}", image_id):
+        raise HTTPException(404)
+    image = spotify_image_cache.read_image(image_id)
+    if image:
+        content, mime = image
+        return Response(content, media_type=mime, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    return RedirectResponse("https://i.scdn.co/image/" + image_id)
+
+
+@app.get("/api/media/events")
+async def media_events():
+    async def changes():
+        last = None
+        while True:
+            state = (media.spotify_window_caption(), cover.revision)
+            if state != last:
+                # 先发曲目和封面，歌单与歌词仍由完整接口核对。
+                song = await _track_with_cover() if last is not None else None
+                yield "event: change\ndata: " + json.dumps(song, ensure_ascii=False) + "\n\n"
+                last = state
+            await asyncio.sleep(.032)
+    return StreamingResponse(changes(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
 @app.post("/api/media/{action}")

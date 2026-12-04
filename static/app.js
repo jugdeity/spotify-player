@@ -57,32 +57,196 @@ function setLyric(text) {
   el.appendChild(s);
 }
 
-let lockUntil = 0;
-let shownCover = null;
-function setCover(url) {
-  if (url === shownCover) return;
-  shownCover = url;
-  const c = $("cover");
-  c.style.backgroundImage = url ? `url("${url}")` : "";
-  c.classList.toggle("has", !!url);
+const coverBox = $("cover"), idleCover = coverBox.firstElementChild;
+const missingCover = document.createElement("span");
+missingCover.setAttribute("aria-hidden", "true");
+const coverCache = new Map();
+function decodeCover(url) {
+  let decoded = coverCache.get(url);
+  if (decoded) coverCache.delete(url);
+  else {
+    const image = new Image();
+    image.alt = "";
+    image.src = url;
+    decoded = image.decode().then(() => image, () => {
+      setTimeout(() => { if (coverCache.get(url) === decoded) coverCache.delete(url); }, 10000);
+      return null;
+    });
+  }
+  coverCache.set(url, decoded);
+  if (coverCache.size > 8) coverCache.delete(coverCache.keys().next().value);
+  return decoded;
 }
 
-async function refreshMedia() {
-  const m = await fetch("/api/media").then(r => r.json()).catch(() => null);
-  if (!m) { setTitle("未在播放"); setArtist("打开 Spotify"); setCover(null); setLyric(""); $("pp").classList.add("paused"); return; }
-  setLyric(m.lyric);
+let activeTrack, coverTimer;
+function presentTrack(track, image) {
+  if (track !== activeTrack) return;
+  clearTimeout(coverTimer);
+  const art = image || (track.media ? missingCover : idleCover);
+  if (art === missingCover) missingCover.textContent = Array.from(track.media.title?.trim() || "♪")[0];
+  if (coverBox.firstElementChild !== art) coverBox.replaceChildren(art);
+  coverBox.classList.toggle("has", art !== idleCover);
+  if (!track.visible) {
+    track.visible = true;
+    paintMedia(track.media);
+  }
+}
+
+const trackKey = m => m && JSON.stringify([m.app, m.title, m.artist]);
+function updateTrack(m, read) {
+  const key = trackKey(m);
+  if (!activeTrack || activeTrack.key !== key) {
+    clearTimeout(coverTimer);
+    const track = activeTrack = {key, media: m, coverAfterRead: 0};
+    paintSave();
+    if (!m && coverBox.firstElementChild === idleCover) presentTrack(track, null);
+    else coverTimer = setTimeout(() => presentTrack(track, null), m ? 250 : 1000);
+  } else {
+    // 查询开始后事件可能已带来更新的封面，只补齐这次查到的其他字段。
+    if (m && activeTrack.media.cover && (!m.cover || read <= activeTrack.coverAfterRead)) {
+      m.cover = activeTrack.media.cover;
+      m.cover_pending = false;
+    }
+    activeTrack.media = m;
+    if (activeTrack.visible) paintMedia(m);
+  }
+  updateCover(activeTrack);
+  for (const url of (m?.preload_covers || []).slice(0, 3)) {
+    if (url) decodeCover(url);
+  }
+}
+
+function updateCover(track) {
+  const m = track.media;
+  if (m?.cover) {
+    const decoded = decodeCover(m.cover);
+    if (track.decoding !== decoded) {
+      track.decoding = decoded;
+      decoded.then(image => {
+        if (track.decoding === decoded) presentTrack(track, image);
+      });
+    }
+  } else if (m?.cover_pending === false && track.decoding !== null) {
+    track.decoding = null;
+    presentTrack(track, null);
+  }
+}
+
+const transport = createSpotifyButtons();
+transport.setAttribute("aria-label", "播放控件");
+$("pill").append(transport);
+const saveButton = transport.querySelector('[data-act="save"]');
+const playButton = transport.querySelector('[data-act="toggle"]');
+let spotifySong = null, playlistMember = null, saving = false, noticeUntil = 0, noticeSong = null;
+let mediaRead = 0, appliedMediaRead = 0;
+
+function paintSave() {
+  const saved = !!spotifySong && playlistMember === true;
+  transport.classList.toggle("saved", saved);
+  saveButton.disabled = !activeTrack?.visible || !spotifySong || saving || saved;
+  saveButton.setAttribute("aria-busy", String(saving));
+  saveButton.setAttribute("aria-pressed", spotifySong && playlistMember === null ? "mixed" : String(saved));
+  saveButton.title = !spotifySong ? "请先在 Spotify 播放一首歌" : saved ? "已加入 Jugdeity" :
+    playlistMember === false ? "加入我的 Spotify 歌单 Jugdeity" : "核对并加入 Jugdeity";
+  saveButton.setAttribute("aria-label", saveButton.title);
+}
+function paintPlaying(playing) {
+  transport.classList.toggle("playing", playing);
+  playButton.title = playing ? "暂停" : "播放";
+  playButton.setAttribute("aria-label", playButton.title);
+}
+function paintMedia(m) {
+  const previousKey = spotifySong?.key;
+  spotifySong = m && /spotify/i.test(m.app || "") && m.title && m.artist
+    ? { title: m.title, artist: m.artist, key: JSON.stringify([m.title, m.artist]) } : null;
+  if (!saving || previousKey !== spotifySong?.key)
+    playlistMember = spotifySong && typeof m.playlist_member === "boolean" ? m.playlist_member : null;
+  if (noticeSong && noticeSong !== spotifySong?.key) { noticeSong = null; noticeUntil = 0; }
+  paintSave();
+  if (Date.now() >= noticeUntil) setLyric(m?.lyric || "");
+  if (!m) { setTitle("未在播放"); $("artist").style.display = ""; setArtist("打开 Spotify"); paintPlaying(false); return; }
   setTitle(m.title || "未知歌曲");
   $("artist").style.display = m.artist ? "" : "none";
   setArtist(m.artist || "");
-  setCover(m.cover);
-  if (Date.now() > lockUntil) $("pp").classList.toggle("paused", !m.playing);
+  paintPlaying(!!m.playing);
 }
 
-document.querySelectorAll("[data-act]").forEach(b =>
-  b.onclick = () => {
-    if (b.dataset.act === "toggle") { $("pp").classList.toggle("paused"); lockUntil = Date.now() + 1500; }  // 先乐观切换，避免等轮询
-    fetch("/api/media/" + b.dataset.act, { method: "POST" }).then(refreshMedia);
-  });
+async function refreshMedia() {
+  const read = ++mediaRead;
+  let m;
+  try {
+    const response = await fetch("/api/media");
+    if (!response.ok) return;
+    m = await response.json();
+  } catch { return; }
+  if (read < appliedMediaRead) return;
+  appliedMediaRead = read;
+  updateTrack(m, read);
+}
+
+function onMediaChange(event) {
+  let snapshot;
+  try { snapshot = JSON.parse(event.data); } catch {}
+  if (typeof snapshot?.title === "string" && snapshot.title && typeof snapshot.app === "string") {
+    if (trackKey(snapshot) !== activeTrack?.key) {
+      appliedMediaRead = ++mediaRead;
+      updateTrack(snapshot, appliedMediaRead);
+    } else if (snapshot.cover && snapshot.cover !== activeTrack.media.cover) {
+      activeTrack.media = {...activeTrack.media, cover: snapshot.cover, cover_pending: false};
+      activeTrack.coverAfterRead = mediaRead;
+      updateCover(activeTrack);
+    }
+  }
+  refreshMedia();
+}
+
+transport.addEventListener("click", async event => {
+  const button = event.target.closest("[data-act]");
+  if (!button) return;
+  const action = button.dataset.act;
+  if (action === "save") {
+    if (!spotifySong || saving || button.disabled) return;
+    const song = spotifySong;
+    saving = true; paintSave();
+    let notice;
+    try {
+      const result = await spotifyRequest("add", {title: song.title, artist: song.artist});
+      if (["exists", "added"].includes(result.state)) {
+        if (activeTrack?.visible && spotifySong?.key === song.key) {
+          appliedMediaRead = ++mediaRead;
+          playlistMember = true;
+        }
+        notice = "已在歌单 " + result.playlist;
+      } else notice = "已提交，请在 Spotify 核对";
+    } catch (error) { notice = error.message; }
+    finally { saving = false; paintSave(); }
+    if (activeTrack?.visible && spotifySong?.key === song.key) {
+      noticeSong = song.key;
+      noticeUntil = Date.now() + 4500;
+      setLyric(notice); saveButton.title = notice;
+    }
+    return;
+  }
+  if (action === "toggle" || action === "next") {
+    if (button.getAttribute("aria-disabled") === "true") return;
+    button.setAttribute("aria-disabled", "true");
+    try {
+      const response = await fetch("/api/media/" + action, {method: "POST"});
+      if (!response.ok || (await response.json())?.ok !== true) throw new Error();
+    } catch {
+      noticeSong = null;
+      noticeUntil = Date.now() + 4500;
+      setLyric(action === "next" ? "未确认切到下一首" : "播放控制失败，请重试");
+    }
+    // 丢弃指令结束前发起的查询，等新状态读回后再接受下一次点击。
+    appliedMediaRead = mediaRead + 1;
+    try { await refreshMedia(); }
+    finally { button.removeAttribute("aria-disabled"); }
+    return;
+  }
+  fetch("/api/media/" + action, {method: "POST"}).then(refreshMedia);
+});
+paintSave();
 
 // 面板：额度（只显示正在运行的软件）+ Clash 流量
 const bar = (label, p, c, right) =>
@@ -207,5 +371,7 @@ function reportSize() {
 setInterval(reportSize, 150);
 
 refreshMedia(); refreshPanel();
+const mediaEvents = new EventSource("/api/media/events");
+mediaEvents.addEventListener("change", onMediaChange);
 setInterval(refreshMedia, 1000);
 setInterval(refreshPanel, 1000);  // 1 秒刷新，V2Ray 实时速度才跟得上

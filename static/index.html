@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>灵动岛</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="spotify-buttons.css">
 </head>
 <body>
 <div id="root">
@@ -17,13 +18,9 @@
     <div class="txt drag"><div class="t1" id="title">未在播放</div><div class="t2" id="artist">打开 QQ音乐</div></div>
     <div class="lrc" id="lrc"></div>
     <div class="vol" id="vol"><div class="tr"><i class="f"></i></div></div>
-    <button class="prev" data-act="prev" title="上一首"><svg viewBox="0 0 26 14"><path d="M1 1.8v10.4a1 1 0 0 0 1.6.8l7.2-5.2a1 1 0 0 0 0-1.6L2.6 1A1 1 0 0 0 1 1.8zM14 1.8v10.4a1 1 0 0 0 1.6.8l7.2-5.2a1 1 0 0 0 0-1.6L15.6 1A1 1 0 0 0 14 1.8z"/></svg></button>
-    <button class="play paused" id="pp" data-act="toggle" title="播放/暂停">
-      <svg class="i-play" viewBox="0 0 14 16"><path d="M2.3 1.1A1.2 1.2 0 0 0 .5 2.1v11.8a1.2 1.2 0 0 0 1.8 1L13.2 9a1.2 1.2 0 0 0 0-2.1z"/></svg>
-      <svg class="i-pause" viewBox="0 0 14 16"><rect x="1" y="1" width="3.8" height="14" rx="1.3"/><rect x="9.2" y="1" width="3.8" height="14" rx="1.3"/></svg></button>
-    <button class="next" data-act="next" title="下一首"><svg viewBox="0 0 26 14"><path d="M1 1.8v10.4a1 1 0 0 0 1.6.8l7.2-5.2a1 1 0 0 0 0-1.6L2.6 1A1 1 0 0 0 1 1.8zM14 1.8v10.4a1 1 0 0 0 1.6.8l7.2-5.2a1 1 0 0 0 0-1.6L15.6 1A1 1 0 0 0 14 1.8z"/></svg></button>
   </div>
 </div>
+<script src="spotify-buttons.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,65 @@
+/* 原版播放控件以第一个按钮为原点，独立加号在原药丸的右端外侧。 */
+.transport { position: relative; isolation: isolate; width: 167px; height: 40px; }
+.key { position: absolute; display: block; margin: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.transport .key:focus { outline: none; }
+.transport .key:focus-visible > svg { fill: var(--focus); }
+.transport .key:focus-visible .glyph { color: var(--focus); }
+.transport .prev { left: 0; top: 13px; width: 26px; height: 14px; fill: var(--btn); transform: scaleX(-1); }
+.transport .play, .transport .next { top: 0; width: 44px; height: 40px; }
+.transport .play { left: 38px; fill: var(--fg); }
+.transport .next { left: 85px; fill: var(--btn); }
+.transport :is(.prev, .play, .next) svg { display: block; width: 100%; height: 100%; }
+.transport :is(.play, .next) svg { position: absolute; inset: 0; margin: auto; }
+.transport .next svg { width: 26px; height: 14px; }
+.transport .play svg { width: 14px; height: 16px; transition: opacity .22s ease, transform .22s ease; shape-rendering: geometricPrecision; }
+.transport .i-play, .transport.playing .i-pause { opacity: 1; transform: scale(1); }
+.transport .i-pause, .transport.playing .i-play { opacity: 0; transform: scale(.6); }
+
+.key[data-act="save"] { --w: 24px; --h: 24px; --radius: 50%; --hx: 29%; --hy: 12%; --light-angle: 0deg;
+  left: 133px; top: 2px; width: 34px; height: 36px; display: grid; place-items: center; border-radius: 9px; color: var(--glyph); }
+.cap { position: relative; display: grid; place-items: center; width: var(--w); height: var(--h); border-radius: var(--radius); pointer-events: none;
+  transition: transform .19s cubic-bezier(.2,.8,.25,1.25), filter .18s; }
+.cap::before, .cap::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.cap::before { padding: .9px; background: conic-gradient(from var(--light-angle), #fffffff0 0deg, #ffffff2b 46deg, #77939b70 113deg, #e5fffded 153deg, #ffffff25 204deg, #7286a27a 244deg, #fffffff2 310deg, #fffffff0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude; }
+.cap::after { background: radial-gradient(ellipse 63% 46% at var(--hx) var(--hy), rgb(var(--rim) / .62), transparent 77%); }
+.key:hover .cap { filter: brightness(1.045); }
+.key:active .cap { transform: translateY(1.1px) scale(.93); }
+.glyph { position: relative; z-index: 1; grid-area: 1 / 1; overflow: visible; transition: opacity .16s, transform .19s; }
+.glyph.done, .transport.saved .glyph.add { opacity: 0; transform: scale(.72); }
+.transport.saved .glyph.done { opacity: 1; transform: scale(1); }
+.glyph.add, .glyph.done { width: 13px; height: 13px; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.transport.saved .key[data-act="save"] { color: var(--glyph-lit); }
+.transport.saved .key[data-act="save"] .cap::after { background: radial-gradient(ellipse at 32% 12%, #ffffff65, transparent 66%), linear-gradient(145deg, #83e2bc45, #3eac7c24); }
+
+/* 圆透镜：外圈薄，内缘有第二道回光，中心保持透明。 */
+.key[data-act="save"] .cap {
+  background: radial-gradient(ellipse 94% 64% at 63% 112%, rgb(var(--rim) / .82), transparent 69%),
+    radial-gradient(ellipse 96% 79% at 64% 57%, transparent 48%, rgb(var(--shadow) / .17) 73%, rgb(var(--rim) / .64) 95%),
+    linear-gradient(145deg, rgb(var(--rim) / .34), rgb(var(--glass) / .11) 52%, rgb(var(--glass) / .28));
+  -webkit-backdrop-filter: blur(1.3px) saturate(1.18); backdrop-filter: blur(1.3px) saturate(1.18);
+  box-shadow: inset .7px 1.25px 1.5px rgb(var(--rim) / .94), inset -.8px -1.45px 1.8px rgb(var(--shadow) / .39),
+    inset 1.15px -2px 2.1px rgb(var(--rim) / .69), 0 1.4px 1.4px rgb(var(--shadow) / .27), 0 3.1px 4.2px -1.3px rgb(var(--shadow) / .22);
+}
+.transport[data-add-style="lens"] .cap::after {
+  background: radial-gradient(ellipse 52% 28% at var(--hx) var(--hy), rgb(var(--rim) / .89), transparent 80%),
+    radial-gradient(ellipse 34% 12% at 64% 90%, #dcfff77a, transparent 84%);
+}
+
+/* 备选的两款加号键帽。 */
+.transport[data-add-style="ribbon"] .key[data-act="save"] { --w: 31px; --h: 22px; --radius: 14px; }
+.transport[data-add-style="ribbon"] .key[data-act="save"] .cap {
+  background: transparent;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--btn) 43%, transparent);
+}
+.transport[data-add-style="ribbon"] .cap::before, .transport[data-add-style="ribbon"] .cap::after { content: none; }
+.transport[data-add-style="facet"] .key[data-act="save"] { --w: 26px; --h: 25px; --radius: 7px; color: #f3f7f9; }
+.transport[data-add-style="facet"] .key[data-act="save"] .cap {
+  background: linear-gradient(153deg, #70808b -8%, #42515d 24%, #27333e 55%, #394953 84%, #6b7c87 113%);
+  box-shadow: inset .7px .95px 1px #d8e7edb0, inset -.7px -1.7px 1px #101c27ab, 0 1.5px 0 #15232dc4, 0 2.4px 3px rgb(var(--shadow) / .38);
+}
+.transport[data-add-style="facet"] .key[data-act="save"] .cap::before { inset: 2px; border-radius: 5px; padding: .65px; }
+.transport[data-add-style="facet"] .key[data-act="save"]:active .cap { transform: translateY(1.7px) scale(.97); }
+.key[data-act="save"]:disabled { cursor: default; }
+.key[data-act="save"][aria-busy="true"] .glyph.add { opacity: .4; }

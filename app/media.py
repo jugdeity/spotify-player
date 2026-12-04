@@ -15,14 +15,18 @@ import threading
 import time
 import winreg
 from datetime import datetime, timezone
+from functools import lru_cache
 
 import comtypes
 import psutil
+import win32gui
 from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
 from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSessionManager as Manager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 )
+
+from . import spotify_playlist
 
 user32 = ctypes.windll.user32
 user32.FindWindowW.restype = ctypes.c_void_p
@@ -148,8 +152,26 @@ def _spotify_pids():
     return out
 
 
+@lru_cache(maxsize=1)
+def _spotify_hwnd(tick):
+    try:
+        return spotify_playlist._spotify_window()
+    except (spotify_playlist.PlaylistError, OSError, win32gui.error):
+        return None
+
+
+def spotify_window_caption():
+    hwnd = _spotify_hwnd(int(time.monotonic() // 3))
+    if hwnd and win32gui.IsWindow(hwnd):
+        try:
+            return win32gui.GetWindowText(hwnd)
+        except win32gui.error:
+            pass
+    return None
+
+
 def _spotify_title():
-    """SMTC 不可用时的兜底：Spotify 主窗口标题，播放时是 "歌手 - 歌名"，暂停时是 "Spotify"。"""
+    """播放时返回「歌手 - 歌名」，暂停时返回空串，未找到 Spotify 时返回 None。"""
     pids, found = _spotify_pids(), []
     if not pids:
         return None
@@ -164,13 +186,19 @@ def _spotify_title():
             if " - " in buf.value:
                 found.append(buf.value.strip())
                 return False
+            if buf.value in ("Spotify", "Spotify Free", "Spotify Premium"):
+                found.append("")
         return True
 
     user32.EnumWindows(cb, 0)
-    return found[0] if found else None
+    return found[-1] if found else None
+
+
+_last_spotify_track = None
 
 
 async def _spotify():
+    global _last_spotify_track
     s = await _spotify_session()
     if s:
         p = await _wait(s.try_get_media_properties_async())
@@ -181,12 +209,16 @@ async def _spotify():
             pos = tl.position.total_seconds()
             if playing:
                 pos += (datetime.now(timezone.utc) - tl.last_updated_time).total_seconds()
-            return {"app": "Spotify", "title": p.title, "artist": p.artist, "playing": playing, "pos": pos}
-        return None
+            _last_spotify_track = {"app": "Spotify", "title": p.title, "artist": p.artist}
+            return {**_last_spotify_track, "playing": playing, "pos": pos}
     t = _spotify_title()
     if t:
         artist, title = t.split(" - ", 1)
-        return {"app": "Spotify", "title": title.strip(), "artist": artist.strip(), "playing": True}
+        _last_spotify_track = {"app": "Spotify", "title": title.strip(), "artist": artist.strip()}
+    elif t is None:
+        _last_spotify_track = None
+    if _last_spotify_track:
+        return {**_last_spotify_track, "playing": bool(t)}
     return None
 
 
@@ -323,6 +355,56 @@ def _launch():
     return True
 
 
+async def toggle_spotify(session):
+    target_playing = None
+    if session:
+        try:
+            target_playing = session.get_playback_info().playback_status != Status.PLAYING
+            command = session.try_play_async if target_playing else session.try_pause_async
+            if await _wait(command()):
+                return True
+        except OSError:
+            pass
+    return await asyncio.to_thread(spotify_playlist.toggle_playback, target_playing)
+
+
+async def next_spotify(session):
+    global _last_spotify_track
+    if session:
+        async def current_track():
+            p = await _wait(session.try_get_media_properties_async())
+            if p and p.title:
+                return p.title, p.artist, p.album_title, p.track_number
+            return None
+
+        try:
+            before = await current_track()
+        except OSError:
+            before = None
+        if before:
+            try:
+                sent = await _wait(session.try_skip_next_async())
+                if sent is None:
+                    return False  # 指令可能延迟执行，不能再按一次。
+                if sent:
+                    until = time.monotonic() + 3
+                    while time.monotonic() < until:
+                        await asyncio.sleep(.15)
+                        after = await current_track()
+                        if after is None:
+                            break
+                        if after != before:
+                            return True
+                    return False
+            except OSError:
+                return False
+    track = await asyncio.to_thread(spotify_playlist.next_track)
+    if not track:
+        return False
+    _last_spotify_track = {"app": "Spotify", "title": track[0], "artist": track[1]}
+    return True
+
+
 async def control(action):
     if action == "toggle" and not _qq_running() and not _spotify_pids():
         if _launching or _launch():
@@ -331,18 +413,22 @@ async def control(action):
         _key(action)
         return True
     s = await _spotify_session()
-    if s:
-        fn = {
-            "toggle": s.try_toggle_play_pause_async,
-            "next": s.try_skip_next_async,
-            "prev": s.try_skip_previous_async,
-        }[action]
-        return bool(await _wait(fn()))
-    if _qq_title() or (_active == "spotify" and _spotify_pids()):  # SMTC 不可用时退回媒体键
+    if s or (_active == "spotify" and _spotify_pids()):
+        if action == "toggle":
+            return await toggle_spotify(s)
+        if action == "next":
+            return await next_spotify(s)
+        if s:
+            return bool(await _wait(s.try_skip_previous_async()))
+        _key(action)
+        return True
+    if _qq_title():
         _key(action)
         return True
     s = await _session()
     if not s:
+        if action in ("toggle", "next") and _spotify_pids():  # 冷启动时 Spotify 可能已经暂停。
+            return await (toggle_spotify(None) if action == "toggle" else next_spotify(None))
         return False
     fn = {
         "toggle": s.try_toggle_play_pause_async,

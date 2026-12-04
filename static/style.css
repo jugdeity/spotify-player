@@ -3,13 +3,13 @@
 :root.dark{--kf:.5;--fg:#fff;--sub:rgba(255,255,255,.7);--btn:rgba(255,255,255,.6);--veil:36,36,40;--edge:rgba(255,255,255,.28);--chip:rgba(255,255,255,.26);--track:rgba(255,255,255,.2);--vt:rgba(255,255,255,.22);--vf:rgba(190,190,195,.95)}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:transparent;overflow:hidden;font:12px "Segoe UI","Microsoft YaHei",sans-serif;user-select:none;color:var(--fg)}
-#root{position:absolute;left:0;bottom:0;width:387px}
+#root{position:absolute;left:0;bottom:0;width:423px}
 .glass{background:rgba(var(--veil),calc(var(--h)*.95));
   box-shadow:inset 0 0 0 1px var(--edge),inset 1px 2px 3px rgba(255,255,255,.5),inset -1px -2px 3px rgba(255,255,255,.2)}
-#pill{position:relative;width:387px;height:40px;border-radius:20px}
+#pill{position:relative;width:423px;height:40px;border-radius:20px}
 .cover{position:absolute;left:14px;top:6px;width:28px;height:28px;border-radius:6px;background:#f6f6f6 center/cover no-repeat;box-shadow:0 1px 3px #0003;display:grid;place-items:center;color:#bbb;font-size:16px}
-.cover img{width:28px;height:28px;display:block}
-.cover.has img{display:none}
+.cover img{width:28px;height:28px;display:block;border-radius:inherit;object-fit:cover}
+.cover span{color:#565962;font:600 14px "Segoe UI","Microsoft YaHei",sans-serif}
 .cover:not(.has){background:none;box-shadow:none}
 .txt{position:absolute;left:52px;top:0;width:190px;height:40px;display:flex;flex-direction:column;justify-content:center;line-height:16px;font-size:14px;cursor:grab}
 .t1,.t2{white-space:nowrap;overflow:hidden}
@@ -17,15 +17,9 @@ html,body{background:transparent;overflow:hidden;font:12px "Segoe UI","Microsoft
 .t1 span{display:inline-block}
 .t1.roll span{animation:roll var(--dur) linear infinite}
 @keyframes roll{0%,15%{transform:translateX(0)}100%{transform:translateX(-50%)}}
-#pill button{position:absolute;background:none;border:0;cursor:pointer;display:block}
-#pill svg{display:block;width:100%;height:100%}
-.prev{left:249px;top:13px;width:26px;height:14px;transform:scaleX(-1);fill:var(--btn)}
-.play{left:302px;top:12px;width:14px;height:16px;fill:#000}
-#pill .play svg{position:absolute;inset:0;transition:opacity .22s ease,transform .22s ease;shape-rendering:geometricPrecision}
-.play .i-pause{opacity:1;transform:scale(1)}.play .i-play{opacity:0;transform:scale(.6)}
-.play.paused .i-pause{opacity:0;transform:scale(.6)}.play.paused .i-play{opacity:1;transform:scale(1)}
-.next{left:343px;top:13px;width:26px;height:14px;fill:var(--btn)}
-.dark .play{fill:#fff}
+#pill .transport{position:absolute;left:249px;top:0;--glyph:#26323c;--glyph-lit:#103d31;--glass:227 242 249;--shadow:45 63 76;--rim:255 255 255;--focus:#167aaf}
+.dark #pill .transport{--glyph:#f3f7fa;--glyph-lit:#c3ffe3;--glass:127 151 169;--shadow:3 10 17;--rim:222 240 251;--focus:#8bd6ff}
+#pill .key{cursor:pointer}
 /* 音量条：歌名右侧（左喇叭 + 5px 胶囊轨道） */
 .t1{width:54px}
 .t1 small{font-size:10px}
