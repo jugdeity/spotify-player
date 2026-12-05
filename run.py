@@ -52,8 +52,6 @@ def island_rect(x=None):
 
 class Api:
     def open_kiwivm_setup(self):
-        if kiwivm.connect():
-            return True
         return webbrowser.open(f"http://127.0.0.1:{PORT}/kiwivm-setup")
 
     def set_extra(self, h):

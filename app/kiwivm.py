@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
 from .spotify_preview import local_action
+from . import kiwivm_api
 
 
 DATA_DIR = Path(os.environ["LOCALAPPDATA"]) / "TaskbarIsland" / "kiwivm"
@@ -123,8 +124,16 @@ def stats():
         needs_login = state == "unconfigured"
     if row and (state != "ok" or not _synced_today(row, _beijing_now().date())):
         state = "stale"
+    has_api = bool(VEID and _api_key())
     return {"used_gb": None, "total_gb": None, "reset_date": None, "updated_at": None,
-            **row, "status": state, "login_window_open": visible, "needs_login": needs_login}
+            **row, "status": state, "login_window_open": visible, "needs_login": needs_login and not has_api, "api_configured": has_api}
+
+
+def _api_key():
+    try:
+        return kiwivm_api.read_key(VEID)
+    except (OSError, ValueError, kiwivm_api.pywintypes.error):
+        return None
 
 
 def _loop():
@@ -137,22 +146,28 @@ def _loop():
             today = now.date()
             manual = _wake.is_set()
             has_profile = (DATA_DIR / "chrome-profile").is_dir()
-            due = has_profile and _attempted_on != today and not _synced_today(_snapshot, today)
+            key = _api_key()
+            due = (key or has_profile) and _attempted_on != today and not _synced_today(_snapshot, today)
             if manual or due:
                 _wake.clear()
-                _visible = manual
+                _visible = manual and not key
                 _cancel, _show = threading.Event(), threading.Event()
                 cancel, show = _cancel, _show
                 _attempted_on = today
         if not (manual or due):
             midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
             # 休眠唤醒或系统时间改变后及时重查日期，等待期间不访问 KiwiVM。
-            _wake.wait(min(60, (midnight - now).total_seconds()) if has_profile else None)
+            _wake.wait(max(0.1, min(60, (midnight - now).total_seconds())))
             continue
         _record_attempt(today)
         try:
-            from .kiwivm_browser import run_browser
-            run_browser(VEID, _received, _report, show, cancel, visible=manual)
+            if key:
+                values = kiwivm_api.fetch_quota(VEID, key)
+                if not cancel.is_set():
+                    _received(*values)
+            else:
+                from .kiwivm_browser import run_browser
+                run_browser(VEID, _received, _report, show, cancel, visible=manual)
         except Exception:
             _report("error")
         finally:

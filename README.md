@@ -23,6 +23,7 @@ Spotify 播放时，点任务栏最右侧的 **＋** 可把当前歌曲加入 **
 
 ## V2Ray 流量
 
+- Optional login-free sync: run `KiwiVM-API-Setup.cmd` once and enter the API key for the configured instance. The key stays in Windows Credential Manager. The player only calls `getServiceInfo` to read quota daily (Beijing time). Without a saved key, browser sync still works while its session is valid.
 - 本周期已用量、套餐总量和重置日按北京时间每天同步一次。播放器跨零点运行时自动更新，关机或休眠时错过则在当天启动或唤醒后补同步。当天重启沿用缓存。首次使用时，在 `%LOCALAPPDATA%\TaskbarIsland\kiwivm` 文件夹中新建 `veid.txt`（文件夹不存在就先创建），只填入自己的 KiwiVM 实例编号（VEID，纯数字）。重启播放器，点「同步设置」，在专用 Google Chrome 窗口登录。已有唯一实例用量缓存的用户可继续沿用原配置。需要立即刷新时也可以手动连接。
 - 只读，不改 v2rayN / xray / sing-box 的任何配置（v2rayN 自带的流量统计开关可以保持关闭）
 - 每秒读一次连接列表，按连接累计走节点（非 direct）的流量，直连不计；连接在两次读取之间关闭时，最后不到 1 秒的流量会漏计

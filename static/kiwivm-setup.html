@@ -8,6 +8,7 @@
   #status{font-variant-numeric:tabular-nums}small{opacity:.78}
 </style>
 <h1>KiwiVM 流量同步</h1>
+<p>推荐使用 API 模式：在本机项目文件夹运行 <code>KiwiVM-API-Setup.cmd</code>，仅需录入一次密钥。密钥只保存在 Windows 凭据管理器。</p>
 <p>任务栏按北京时间每天自动同步一次流量。跨日时更新，播放器当时未运行则在当天启动后补同步。需要立即刷新时，可打开独立的 Google Chrome 窗口登录自己的 KiwiVM 实例，读取成功后专用窗口会关闭。</p>
 <p id="config" hidden>请在 <code>%LOCALAPPDATA%\TaskbarIsland\kiwivm</code> 下创建 <code>veid.txt</code>，只填入自己的 KiwiVM 实例编号（VEID，纯数字）。如果文件夹不存在，请先创建。保存后重启播放器，再打开本页。</p>
 <button type="button" id="connect" disabled>打开 KiwiVM 登录窗口</button>
@@ -22,6 +23,7 @@
       const missing = s.status === "missing_instance";
       document.querySelector("#config").hidden = !missing;
       button.disabled = missing;
+      button.textContent = s.api_configured ? "\u7acb\u5373\u540c\u6b65" : "\u6253\u5f00 KiwiVM \u767b\u5f55\u7a97\u53e3";
       if (missing) {
         statusLine.textContent = "尚未设置有效的实例编号。";
       } else if (s.updated_at) {
@@ -39,7 +41,7 @@
       if (!r.ok) throw Error();
       if (!(await r.json()).requested) { await refresh(); return; }
       button.disabled = false;
-      statusLine.textContent = "正在打开独立登录窗口…";
+      await refresh();
     } catch { button.disabled = false; statusLine.textContent = "无法打开登录窗口，请确认任务栏播放器正在运行。"; }
   };
   refresh(); setInterval(refresh, 3000);
