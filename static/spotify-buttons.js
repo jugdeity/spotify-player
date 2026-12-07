@@ -12,7 +12,7 @@ spotifyButtonTemplate.innerHTML = `
 
 function createSpotifyButtons() {
   const group = spotifyButtonTemplate.content.firstElementChild.cloneNode(true);
-  group.dataset.addStyle = "ribbon";
+  group.dataset.addStyle = "lens";
   const key = group.querySelector('[data-act="save"]');
   key.addEventListener("pointermove", event => {
     const box = key.getBoundingClientRect();

@@ -41,9 +41,43 @@
   box-shadow: inset .7px 1.25px 1.5px rgb(var(--rim) / .94), inset -.8px -1.45px 1.8px rgb(var(--shadow) / .39),
     inset 1.15px -2px 2.1px rgb(var(--rim) / .69), 0 1.4px 1.4px rgb(var(--shadow) / .27), 0 3.1px 4.2px -1.3px rgb(var(--shadow) / .22);
 }
+.transport[data-add-style="lens"] .key[data-act="save"] {
+  --lens-base: radial-gradient(ellipse at 32% 0%, #ffffffb3, transparent 57%),
+    linear-gradient(154deg, #edf9ff59 30%, #b3c6f16b 74%, #f0f8ff99);
+  --lens-shadow: inset 0 1px 1px #fff, inset 0 -1.4px 2px #cfdcf699, 0 2px 5px #1a305c38;
+  --lens-glint: #ffffff70;
+  --lens-checked: #80d8ae3e;
+  --lens-check-ink: #087650;
+}
+.dark .transport[data-add-style="lens"] .key[data-act="save"],
+[data-theme="dark"] .transport[data-add-style="lens"] .key[data-act="save"] {
+  --lens-base: radial-gradient(ellipse at 28% 8%, #dcecff86, transparent 56%),
+    linear-gradient(154deg, #dbe7ff4a, #7895d428 65%, #9cbbf47a);
+  --lens-shadow: inset 0 1px 1px #d0e6ffa1, inset 0 -1px 1.5px #b9d6ff8a, 0 2px 5px #0711268a;
+  --lens-glint: #dcecff48;
+  --lens-check-ink: #a3f6cb;
+}
+.transport[data-add-style="lens"] .key[data-act="save"] .cap {
+  background: var(--lens-base);
+  -webkit-backdrop-filter: blur(4px) saturate(1.4);
+  backdrop-filter: blur(4px) saturate(1.4);
+  box-shadow: var(--lens-shadow);
+}
+.transport[data-add-style="lens"] .cap::before { content: none; }
 .transport[data-add-style="lens"] .cap::after {
-  background: radial-gradient(ellipse 52% 28% at var(--hx) var(--hy), rgb(var(--rim) / .89), transparent 80%),
-    radial-gradient(ellipse 34% 12% at 64% 90%, #dcfff77a, transparent 84%);
+  opacity: 0;
+  background: radial-gradient(ellipse 52% 35% at var(--hx) var(--hy), var(--lens-glint), transparent 82%);
+  transition: opacity .16s ease;
+}
+.transport[data-add-style="lens"] .key:not(:disabled):hover .cap::after { opacity: .8; }
+.transport[data-add-style="lens"].saved .key[data-act="save"] { color: var(--lens-check-ink); }
+.transport[data-add-style="lens"].saved .key[data-act="save"] .cap {
+  background: linear-gradient(var(--lens-checked), var(--lens-checked)), var(--lens-base);
+}
+.transport[data-add-style="lens"] .key[data-act="save"]:focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  .transport[data-add-style="lens"] .key[data-act="save"] :is(.cap, .glyph),
+  .transport[data-add-style="lens"] .key[data-act="save"] .cap::after { transition: none; }
 }
 
 /* 备选的两款加号键帽。 */
@@ -63,3 +97,34 @@
 .transport[data-add-style="facet"] .key[data-act="save"]:active .cap { transform: translateY(1.7px) scale(.97); }
 .key[data-act="save"]:disabled { cursor: default; }
 .key[data-act="save"][aria-busy="true"] .glyph.add { opacity: .4; }
+
+/* The lens shares the pill's existing glass layer: no extra fill over the desktop. */
+#pill .transport[data-add-style="lens"] .key[data-act="save"] {
+  --lens-rim-high: rgba(255, 255, 255, calc(.26 + var(--h, .25) * .26));
+  --lens-rim-low: rgba(89, 107, 132, calc(.15 + var(--h, .25) * .18));
+}
+.dark #pill .transport[data-add-style="lens"] .key[data-act="save"] {
+  --lens-rim-high: rgba(222, 239, 255, calc(.23 + var(--h, .25) * .26));
+  --lens-rim-low: rgba(168, 192, 218, calc(.12 + var(--h, .25) * .16));
+}
+#pill .transport[data-add-style="lens"] .key[data-act="save"] .cap {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: inset 0 0 0 .75px var(--lens-rim-low), inset 0 1px 1px var(--lens-rim-high);
+}
+#pill .transport[data-add-style="lens"] .key[data-act="save"] .cap::after {
+  content: none;
+}
+#pill .transport[data-add-style="lens"] .key[data-act="save"] .glyph {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: block;
+  width: 14px;
+  height: 14px;
+  transform-origin: center;
+}
+#pill .transport[data-add-style="lens"] .key[data-act="save"]:active .cap {
+  transform: scale(.93);
+}
