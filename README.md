@@ -1,4 +1,4 @@
-# Taskbar Island
+# Spotify播放器
 
 常驻 Windows 任务栏的灵动岛。
 
