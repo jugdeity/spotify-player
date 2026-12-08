@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
@@ -22,12 +23,23 @@ def sample():
     ]}}}
 
 
+class AntigravityCliTests(unittest.TestCase):
+    def test_finds_cli_on_path(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, PATH=folder):
+            exe = Path(folder) / "agy.exe"
+            exe.touch()
+            self.assertEqual(Path(quota.antigravity_cli()), exe)
+
+
 class AntigravityTests(unittest.TestCase):
     def setUp(self):
         self.cache = {"next": 0, "busy": False, "groups": [], "updated_at": None, "status": "loading"}
         cache_patch = patch.object(quota, "_agy_cache", self.cache)
         cache_patch.start()
         self.addCleanup(cache_patch.stop)
+        cli_patch = patch.object(quota, "antigravity_cli", return_value=r"C:\tools\agy.exe")
+        self.cli = cli_patch.start()
+        self.addCleanup(cli_patch.stop)
 
     def test_real_output_shape_and_independent_groups(self):
         groups = quota._antigravity_groups(sample())
@@ -143,30 +155,40 @@ class AntigravityTests(unittest.TestCase):
     def test_api_and_static_resources_without_startup(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, LOCALAPPDATA=folder), patch("app.db.init"):
             from app import main
-        active = {"claude", "codex", "antigravity"}
+        active = {"claude", "codex"}
         old = [{"key": k, "name": k.capitalize(), "windows": [], "h5": None, "wk": None} for k in ("claude", "codex")]
-        self.cache.update(next=float("inf"), groups=quota._antigravity_groups(sample()), status="ok", updated_at=100)
         client = TestClient(main.app)  # 无 lifespan，不启动任何后台服务。
+        self.addCleanup(client.close)
+
+        def refresh_cards():
+            for key in main._QUOTA_KEYS:
+                main._refresh_quota(key, getattr(quota, key))
+            response = client.get("/api/quota")
+            self.assertEqual(response.status_code, 200)
+            return response.json()
+
         with patch.object(main, "_quota_cache", {}), patch.object(quota, "running", return_value=active), \
                 patch.object(quota, "claude", return_value=old[0]), patch.object(quota, "codex", return_value=old[1]), \
                 patch.object(quota.time, "time", return_value=200):
-            for visible in (True, False):
-                if not visible:
-                    active.remove("antigravity")
-                for key in main._QUOTA_KEYS:
-                    main._refresh_quota(key, getattr(quota, key))
-                response = client.get("/api/quota")
-                self.assertEqual(response.status_code, 200)
-                cards = response.json()
-                self.assertEqual(cards[:2], old)
-                self.assertEqual(len(cards), 3 if visible else 2)
-                if visible:
-                    self.assertEqual(cards[2]["key"], "antigravity")
-                    self.assertEqual(cards[2]["wk"]["used"], 93)
-                    self.assertEqual(len(cards[2]["groups"]), 2)
+            result = subprocess.CompletedProcess([], 0, json.dumps(sample()).encode())
+            with patch.object(quota.subprocess, "run", side_effect=[result, subprocess.TimeoutExpired("agy", 45)]):
+                for status in ("ok", "timeout"):
+                    quota._refresh_antigravity()
+                    cards = refresh_cards()
+                    self.assertEqual(cards[:2], old)
+                    self.assertEqual(len(cards), 3)
+                    card = cards[2]
+                    self.assertEqual((card["key"], card["status"], card["updated_at"]), ("antigravity", status, 200))
+                    self.assertEqual((card["wk"]["used"], len(card["groups"])), (93, 2))
+
+            self.cli.return_value = None
+            self.assertEqual(refresh_cards(), old)
+            active.add("antigravity")
+            self.cache.update(groups=[], updated_at=None, status="unavailable", next=float("inf"))
+            card = refresh_cards()[2]
+            self.assertEqual((card["key"], card["status"], card["windows"]), ("antigravity", "unavailable", []))
         for path in ("/", "/app.js", "/style.css", "/antigravity.svg"):
             self.assertEqual(client.get(path).status_code, 200)
-        client.close()
 
     def test_one_failed_source_still_publishes_this_round(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, LOCALAPPDATA=folder), patch("app.db.init"):

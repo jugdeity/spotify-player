@@ -25,7 +25,8 @@ _quota_cache = {}
 
 
 def _refresh_quota(key, fetch):
-    if key not in quota_src.running():
+    installed_cli = key == "antigravity" and quota_src.antigravity_cli()
+    if not installed_cli and key not in quota_src.running():
         _quota_cache.pop(key, None)
         return
     try:

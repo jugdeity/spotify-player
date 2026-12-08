@@ -273,11 +273,21 @@ _agy_lock = threading.Lock()
 _agy_cache = {"next": 0, "busy": False, "groups": [], "updated_at": None, "status": "loading"}
 
 
+def antigravity_cli():
+    exe = shutil.which("agy.exe")
+    if exe:
+        return exe
+    install = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "agy/bin/agy.exe"
+    return str(install) if install.is_file() else None
+
+
 def _refresh_antigravity():
     groups = None
     status = "unavailable"
     try:
-        exe = shutil.which("agy.exe") or str(Path.home() / "AppData/Local/agy/bin/agy.exe")
+        exe = antigravity_cli()
+        if not exe:
+            return  # finally 会发布 unavailable，并保留上次有效读数。
         result = subprocess.run([exe, "usage", "--json"], check=True, timeout=45,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 creationflags=subprocess.CREATE_NO_WINDOW)

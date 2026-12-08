@@ -248,7 +248,7 @@ transport.addEventListener("click", async event => {
 });
 paintSave();
 
-// 面板：额度（只显示正在运行的软件）+ Clash 流量
+// 展开面板中的订阅额度和网络流量。
 const bar = (label, p, c, right) =>
   `<div class="bar" style="--p:${p};--c:${c}"><span>${label}</span><i><u></u></i><span>${right}</span></div>`;
 const resetClock = new Intl.DateTimeFormat("zh-CN", {timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"});
