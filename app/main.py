@@ -2,7 +2,6 @@ import asyncio
 import json
 import re
 import threading
-import time
 import winreg
 from pathlib import Path
 
@@ -21,20 +20,29 @@ app.include_router(kiwivm.router)
 db.init()
 
 
-_quota_cache = []
+_QUOTA_KEYS = ("claude", "codex", "antigravity")
+_quota_cache = {}
 
 
-def _quota_loop():
-    # 后台刷新额度（查进程/请求接口较慢），接口直接返回缓存，面板弹出不再卡顿
-    global _quota_cache
-    while True:
+def _refresh_quota(key, fetch):
+    if key not in quota_src.running():
+        _quota_cache.pop(key, None)
+        return
+    try:
+        card = fetch()
+    except Exception:
+        card = None
+    _quota_cache[key] = card or {"key": key, "name": key.capitalize(), "windows": [], "h5": None, "wk": None}
+
+
+def _quota_loop(key, fetch, stop):
+    # 各来源独立更新。一个 CLI 等待网络时，另外两张卡仍可发布新读数。
+    while not stop.is_set():
         try:
-            on = quota_src.running()
-            _quota_cache = [fetch() or {"key": key, "name": key.capitalize(), "windows": [], "h5": None, "wk": None}
-                            for key, fetch in (("claude", quota_src.claude), ("codex", quota_src.codex)) if key in on]
+            _refresh_quota(key, fetch)
         except Exception:
-            pass
-        time.sleep(5)
+            pass  # 暂时读不到进程列表时保留现有卡片。
+        stop.wait(5)
 
 
 @app.on_event("startup")
@@ -42,11 +50,15 @@ def _start():
     clash.start()
     v2ray.start()
     kiwivm.start()
-    threading.Thread(target=_quota_loop, daemon=True).start()
+    app.state.quota_stop = threading.Event()
+    for key in _QUOTA_KEYS:
+        threading.Thread(target=_quota_loop, args=(key, getattr(quota_src, key), app.state.quota_stop),
+                         daemon=True).start()
 
 
 @app.on_event("shutdown")
 def _stop():
+    app.state.quota_stop.set()
     kiwivm.stop()
 
 
@@ -137,7 +149,8 @@ async def like():
 
 @app.get("/api/quota")
 def quota():
-    return _quota_cache
+    cards = _quota_cache.copy()
+    return [cards[key] for key in _QUOTA_KEYS if key in cards]
 
 
 @app.get("/api/clash")

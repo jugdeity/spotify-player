@@ -5,16 +5,15 @@ xray 自带的统计 API 默认关闭，所以读 sing-box 的 /connections。�
 接口只给“当前存活连接”的累计字节，所以每秒轮询、按连接 id 算增量；连接在两次轮询之间关闭时，最后不到 1 秒的流量会漏计。
 任务栏的套餐、已用量和重置日期来自 KiwiVM；本机连接计数用于网速与收发明细。
 """
+import http.client
 import json
 import threading
 import time
-import urllib.request
 from datetime import date
 
 from . import db, kiwivm
 from .clash import cycle_start
 
-API = "http://127.0.0.1:10814"
 KEYS = ("v2ray_cycle", "v2ray_day", "v2ray_up", "v2ray_down", "v2ray_today")
 
 _seen = None   # 连接 id -> (上传, 下载)；None = 刚启动，首轮只记基线，不计入
@@ -24,8 +23,16 @@ _st = None     # 累计值的内存副本，有变化就写回数据库
 
 
 def _connections():
-    d = json.loads(urllib.request.urlopen(API + "/connections", timeout=2).read())
-    return d.get("connections") or []  # 没有连接时是 null
+    # 本机控制接口有时会在收到 Connection: close 后提前断开。读完响应再关闭连接。
+    conn = http.client.HTTPConnection("127.0.0.1", 10814, timeout=2)
+    try:
+        conn.request("GET", "/connections")
+        response = conn.getresponse()
+        if response.status != 200:
+            raise OSError(f"V2Ray 连接统计返回 HTTP {response.status}")
+        return json.load(response).get("connections") or []
+    finally:
+        conn.close()
 
 
 def _add(du, dd):

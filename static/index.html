@@ -9,7 +9,25 @@
 <body>
 <div id="root">
   <div id="panel" class="glass hidden">
-    <div id="cards"></div>
+    <div id="cards">
+      <div id="agent-cards"></div>
+      <div id="antigravity" class="card" hidden>
+        <div class="top">
+          <div class="ring"><span><img src="antigravity.svg" width="20" height="20" alt=""></span></div>
+          <div class="m"><b>Antigravity</b></div>
+          <select aria-label="Antigravity 模型组" hidden></select>
+        </div>
+        <div class="quota-content">
+          <div class="quota-windows"></div>
+          <small class="quota-updated" hidden></small>
+        </div>
+      </div>
+      <div id="traffic-cards">
+        <div id="clash-card"></div>
+        <div id="v2ray-card"></div>
+        <div id="panel-empty" hidden>没有正在运行的软件</div>
+      </div>
+    </div>
     <div class="slide cs"><span>卡片背景</span><span class="lab">透明</span><input type="range" id="card" min="0" max="100"><span class="lab">不透明</span><em id="cv"></em></div>
     <div class="slide"><span>玻璃雾化</span><span class="lab">透明</span><input type="range" id="haze" min="0" max="100"><span class="lab">不透明</span><em id="hv"></em></div>
   </div>

@@ -252,24 +252,74 @@ paintSave();
 const bar = (label, p, c, right) =>
   `<div class="bar" style="--p:${p};--c:${c}"><span>${label}</span><i><u></u></i><span>${right}</span></div>`;
 const resetClock = new Intl.DateTimeFormat("zh-CN", {timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"});
+const escapeText = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const renderedCards = new WeakMap();
+function updateCard(element, markup) {
+  if (renderedCards.get(element) === markup) return;
+  element.innerHTML = markup;
+  renderedCards.set(element, markup);
+}
+const readStatus = '<small class="read-status">上次读数</small>';
+const quotaLeft = used => Number.isFinite(used) ? Math.max(0, Math.min(100, 100 - used)) : null;
+function quotaRows(windows, color) {
+  return windows.map(w => {
+    const reset = w.resets_at ? `北京时间 ${resetClock.format(new Date(w.resets_at * 1000))} 重置` : "重置时间待公布";
+    const countdown = w.resets_at && w.left ? " · 剩余" + w.left.replace(/后重置$/, "") : "";
+    const label = escapeText(w.label);
+    const left = quotaLeft(w.used);
+    const count = Number.isFinite(w.remaining_amount) ? `剩余 ${w.remaining_amount} 次` : "暂无额度数据";
+    const meter = left === null
+      ? `<div class="quota-count"><span>${label}</span><span>${count}</span></div>`
+      : bar(label, left, color(left), `剩余 ${left}%`);
+    return `<div>${meter}<small class="quota-reset">${reset}${countdown}</small></div>`;
+  }).join("");
+}
 function agentCard(q) {
   const c = COLOR[q.key], windows = q.windows || [];
-  const rows = windows.map(w => {
-    const reset = w.resets_at ? `北京时间 ${resetClock.format(new Date(w.resets_at * 1000))} 重置` : "重置时间待公布";
-    const remaining = w.resets_at && w.left ? " · 剩余" + w.left.replace(/后重置$/, "") : "";
-    return `<div>${bar(w.label, w.used, c, w.used + "% 已用")}<small class="quota-reset">${reset}${remaining}</small></div>`;
-  }).join("");
-  return `<div class="card"><div class="top"><div class="ring" style="--p:${windows.at(-1)?.used ?? 0};--c:${c}"><span class="${q.key === "claude" ? "ic-white" : ""}">${IC[q.key]}</span></div>
-    <div class="m"><b>${q.name}</b></div></div>${rows ? `<div class="bars">${rows}</div>` : `<small style="color:var(--sub)">暂无额度数据</small>`}</div>`;
+  const rows = quotaRows(windows, () => c);
+  return `<div class="card"><div class="top"><div class="ring" style="--p:${quotaLeft(windows.at(-1)?.used) ?? 0};--c:${c}"><span class="${q.key === "claude" ? "ic-white" : ""}">${IC[q.key]}</span></div>
+    <div class="m"><b>${q.name}</b>${readStatus}</div></div>${rows ? `<div class="bars">${rows}</div>` : `<small style="color:var(--sub)">暂无额度数据</small>`}</div>`;
 }
+const agyCard = $("antigravity"), agySelect = agyCard.querySelector("select");
+let agyQuota = null;
+function renderAntigravity(q) {
+  agyQuota = q;
+  agyCard.hidden = !q;
+  if (!q) return;
+  const groups = q.groups || [];
+  const names = groups.map(g => g.name);
+  if (names.length !== agySelect.length || names.some((name, i) => name !== agySelect.options[i].value)) {
+    const previous = agySelect.value;
+    agySelect.replaceChildren(...names.map(name => new Option(name, name)));
+    if (names.includes(previous)) agySelect.value = previous;
+  }
+  agySelect.hidden = !names.length;
+  const windows = groups[agySelect.selectedIndex]?.windows || [];
+  const rows = quotaRows(windows, left => left <= 10 ? "var(--agy-warning)" : "linear-gradient(90deg,#4f8cff,#8b5cf6)");
+  const percentages = windows.map(w => quotaLeft(w.used)).filter(left => left !== null);
+  const lowest = percentages.length ? Math.min(...percentages) : null;
+  const ring = agyCard.querySelector(".ring");
+  ring.style.setProperty("--p", lowest ?? 0);
+  ring.classList.toggle("high", lowest !== null && lowest <= 10);
+  const reason = {loading: "正在查询", timeout: "查询超时", unavailable: "CLI 暂不可用", offline: "额度服务未连接"}[q.status];
+  const at = q.updated_at ? "北京时间 " + resetClock.format(new Date(q.updated_at * 1000)) : "";
+  const updated = reason ? [reason, at && "上次成功 " + at].filter(Boolean).join(" · ") : at && "更新于" + at;
+  const note = agyCard.querySelector(".quota-updated");
+  if (note.textContent !== updated) note.textContent = updated;
+  note.hidden = !rows;
+  updateCard(agyCard.querySelector(".quota-windows"), rows
+    ? `<div class="bars">${rows}</div>`
+    : `<small>暂无额度数据${reason ? " · " + reason : ""}</small>`);
+}
+agySelect.onchange = () => renderAntigravity(agyQuota);
 function clashCard(s) {
   const tot = s.up + s.down;
   return `<div class="card"><div class="top"><div class="ring" style="--p:${s.percent};--c:#4cc9f0"><span class="ic-clash"><img src="clash.png"></span></div>
-    <div class="m"><b>Clash 流量</b></div><small>已用 ${s.percent}% · ${s.reset}</small></div>
+    <div class="m"><b>Clash 流量</b>${readStatus}</div><small>已用 ${s.percent}% · ${s.reset}</small></div>
     <div class="nums"><div><small>今日</small><b>${fmt(s.today)}</b></div><div><small>本周期已用</small><b>${fmt(s.used)}</b></div><div><small>套餐 ${fmt(s.total)}</small><b>剩 ${fmt(s.left)}</b></div></div>
     <div class="bars">${bar("↑ 上传", (tot ? Math.round(s.up / tot * 100) : 0), "#4cc9f0", fmt(s.up))}${bar("↓ 下载", (tot ? Math.round(s.down / tot * 100) : 0), "#7b8cff", fmt(s.down))}</div></div>`;
 }
-function v2rayCard(s) {
+function v2rayCard(s, offline) {
   const {used_gb: used, total_gb: total, reset_date, updated_at, status, needs_login} = s.kiwivm || {};
   const hasBill = ["ok", "stale", "error"].includes(status) && Number.isFinite(used) && used >= 0 && Number.isFinite(total) && total >= 0;
   const percent = hasBill && total > 0 ? Math.min(100, used / total * 100) : 0;
@@ -283,24 +333,50 @@ function v2rayCard(s) {
     <div><small>套餐总量</small><b>${total} GB</b></div><div><small>剩余</small><b>${Math.max(0, total - used).toFixed(2)} GB</b></div></div>` : "";
 
   const local = s.local_available !== false && [s.today, s.up, s.down, s.up_speed, s.down_speed].every(Number.isFinite);
-  const speed = local ? `<div class="spd" aria-label="本机实时网速"><small>本机实时</small><span>↑ ${spd(s.up_speed)}</span><span>↓ ${spd(s.down_speed)}</span></div>` : "";
+  const live = local && !offline;
+  const speed = `<div class="spd" aria-label="本机实时网速"><small>${live ? "本机实时" : "暂无网速"}</small><span>↑ ${live ? spd(s.up_speed) : "—"}</span><span>↓ ${live ? spd(s.down_speed) : "—"}</span></div>`;
   const transferred = s.up + s.down;
-  const localStats = local ? `本机统计 · 今日 ${fmt(s.today)}<div class="bars">
-    ${bar("↑ 上传", transferred ? s.up / transferred * 100 : 0, "#a78bfa", fmt(s.up))}
-    ${bar("↓ 下载", transferred ? s.down / transferred * 100 : 0, "#7b8cff", fmt(s.down))}</div>` : "本机统计待接入";
+  const localStats = `${local ? "本机统计 · 今日 " + fmt(s.today) : "本机统计待接入"}<div class="bars">
+    ${bar("↑ 上传", local && transferred ? s.up / transferred * 100 : 0, "#a78bfa", local ? fmt(s.up) : "—")}
+    ${bar("↓ 下载", local && transferred ? s.down / transferred * 100 : 0, "#7b8cff", local ? fmt(s.down) : "—")}</div>`;
   return `<div class="card"><div class="top"><div class="ring" style="--p:${percent};--c:#a78bfa"><span class="ic-v2ray"><img src="v2rayn.png"></span></div>
-    <div class="m"><b>V2Ray 流量</b><small class="sub">KiwiVM 套餐${reset}</small></div>${speed}</div>${bill}
+    <div class="m"><b>V2Ray 流量</b>${readStatus}<small class="sub">KiwiVM 套餐${reset}</small></div>${speed}</div>${bill}
     <div class="v2ray-sync"><span>${sync}</span><a href="http://127.0.0.1:8765/kiwivm-setup" target="_blank" rel="noopener" onclick="if(window.pywebview){event.preventDefault();window.pywebview.api?.open_kiwivm_setup?.()}">同步设置</a></div>
     <div class="v2ray-local">${localStats}</div></div>`;
 }
-async function refreshPanel() {
-  const [q, c, v] = await Promise.all([
-    fetch("/api/quota").then(r => r.json()).catch(() => []),
-    fetch("/api/clash").then(r => r.json()).catch(() => null),
-    fetch("/api/v2ray").then(r => r.json()).catch(() => null)]);
-  $("cards").innerHTML = (q.length ? q.map(agentCard).join("") : "") +
-    (c ? clashCard(c) : "") + (v ? v2rayCard(v) : "") +
-    (!q.length && !c && !v ? `<div class="sec"><span>没有正在运行的软件</span></div>` : "");
+let pendingPanel, lastQuotas, lastClash, lastV2ray;
+function refreshPanel() {
+  return pendingPanel ??= readPanel().finally(() => { pendingPanel = null; });
+}
+async function panelData(source) {
+  try {
+    const response = await fetch("/api/" + source, {signal: AbortSignal.timeout(5000)});
+    if (response.ok) return await response.json();
+  } catch {}
+  // undefined 表示本次读取失败；接口明确返回 null 时才收起对应流量卡。
+}
+async function readPanel() {
+  const [q, c, v] = await Promise.all(["quota", "clash", "v2ray"].map(panelData));
+  const offline = !Array.isArray(q);
+  if (!offline) lastQuotas = q.filter(item => item && typeof item === "object" && !Array.isArray(item));
+  $("agent-cards").classList.toggle("retained", offline);
+  updateCard($("agent-cards"), lastQuotas ? lastQuotas.filter(item => item.key !== "antigravity").map(agentCard).join("")
+    : `<div class="sec"><span>暂无额度数据</span></div>`);
+  let agy = lastQuotas?.find(item => item.key === "antigravity");
+  if (offline && agy) {
+    const now = Date.now() / 1000;
+    const groups = (agy.groups || []).map(g => ({...g, windows: g.windows.filter(w => !w.resets_at || w.resets_at > now)}))
+      .filter(g => g.windows.length);
+    agy = {...agy, groups, status: "offline"};
+  }
+  renderAntigravity(agy);
+  if (c !== undefined) lastClash = c;
+  if (v !== undefined) lastV2ray = v;
+  $("clash-card").classList.toggle("retained", c === undefined);
+  $("v2ray-card").classList.toggle("retained", v === undefined);
+  updateCard($("clash-card"), lastClash ? clashCard(lastClash) : "");
+  updateCard($("v2ray-card"), lastV2ray ? v2rayCard(lastV2ray, v === undefined) : "");
+  $("panel-empty").hidden = !(lastQuotas?.length === 0 && lastClash === null && lastV2ray === null);
 }
 
 // 雾化滑块
@@ -345,17 +421,18 @@ const refreshTheme = () => fetch("/api/theme").then(r => r.json())
 refreshTheme(); setInterval(refreshTheme, 2000);
 
 // 展开：先撑开窗口，再播放「自下而上展开」动画；收起：动画播完再缩窗口
-let closeTimer = 0;
+let panelTimer = 0;
 function togglePanel() {
   const p = $("panel");
-  clearTimeout(closeTimer);
+  clearTimeout(panelTimer);
   if (p.classList.contains("hidden")) {
     p.classList.remove("hidden");
     reportSize();
-    setTimeout(() => p.classList.add("show"), 90);  // 等窗口撑开到位
+    refreshPanel();
+    panelTimer = setTimeout(() => p.classList.add("show"), 90);  // 等窗口撑开到位
   } else if (p.classList.contains("show")) {
     p.classList.remove("show");
-    closeTimer = setTimeout(() => { p.classList.add("hidden"); reportSize(); }, 420);
+    panelTimer = setTimeout(() => { p.classList.add("hidden"); reportSize(); }, 420);
   } else {  // 展开动画尚未开始就被再次点击
     p.classList.add("hidden"); reportSize();
   }
@@ -389,10 +466,11 @@ function reportSize() {
   const h = Math.ceil($("root").getBoundingClientRect().height);
   if (h !== lastH && api()) { lastH = h; api().set_extra(h - 40); }
 }
-setInterval(reportSize, 150);
+new ResizeObserver(reportSize).observe($("root"));
+window.addEventListener("pywebviewready", reportSize);
 
 refreshMedia(); refreshPanel();
 const mediaEvents = new EventSource("/api/media/events");
 mediaEvents.addEventListener("change", onMediaChange);
 setInterval(refreshMedia, 1000);
-setInterval(refreshPanel, 1000);  // 1 秒刷新，V2Ray 实时速度才跟得上
+setInterval(() => { if (!$("panel").classList.contains("hidden")) refreshPanel(); }, 1000);

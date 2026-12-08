@@ -1,6 +1,6 @@
 /* 液态玻璃：--h 为雾化程度 0~1（0 全透明，1 不透明）；坐标按参考图实测（药丸 387×51） */
-:root{--h:.25;--k:.55;--kf:1;--fg:#000;--sub:rgba(0,0,0,.62);--btn:rgba(60,60,60,.55);--veil:255,255,255;--edge:rgba(255,255,255,.75);--chip:rgba(255,255,255,.55);--track:rgba(0,0,0,.14);--vt:rgba(0,0,0,.18);--vf:rgba(110,110,115,.95)}
-:root.dark{--kf:.5;--fg:#fff;--sub:rgba(255,255,255,.7);--btn:rgba(255,255,255,.6);--veil:36,36,40;--edge:rgba(255,255,255,.28);--chip:rgba(255,255,255,.26);--track:rgba(255,255,255,.2);--vt:rgba(255,255,255,.22);--vf:rgba(190,190,195,.95)}
+:root{--h:.25;--k:.55;--fg:#000;--sub:rgba(0,0,0,.62);--btn:rgba(60,60,60,.55);--veil:255,255,255;--edge:rgba(255,255,255,.75);--chip:rgba(25,32,45,.08);--track:rgba(0,0,0,.14);--vt:rgba(0,0,0,.18);--vf:rgba(110,110,115,.95)}
+:root.dark{--fg:#fff;--sub:rgba(255,255,255,.7);--btn:rgba(255,255,255,.6);--veil:36,36,40;--edge:rgba(255,255,255,.28);--chip:rgba(255,255,255,.10);--track:rgba(255,255,255,.2);--vt:rgba(255,255,255,.22);--vf:rgba(190,190,195,.95)}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:transparent;overflow:hidden;font:12px "Segoe UI","Microsoft YaHei",sans-serif;user-select:none;color:var(--fg)}
 #root{position:absolute;left:0;bottom:0;width:423px}
@@ -42,13 +42,17 @@ html,body{background:transparent;overflow:hidden;font:12px "Segoe UI","Microsoft
 @keyframes lscroll{0%,10%{transform:translate3d(0,0,0)}88%,100%{transform:translate3d(var(--x),0,0)}}
 /* 展开面板 */
 #panel{position:relative;width:387px;padding:14px;border-radius:26px;margin-bottom:8px;
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.55),inset 2px 2px 3px rgba(255,255,255,.9),inset -2px -2px 3px rgba(0,0,0,.2)}
-#panel::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0) 30%)}
+  --panel-fill:246,247,249;--card-fill:255,255,255;--sub:rgba(20,24,32,.78);--rim:rgba(42,48,60,.23);
+  /* 文字密集的面板比药丸更早压低背景干扰，雾化为零时仍然全透。 */
+  background-color:rgba(var(--panel-fill),var(--h));
+  background-color:rgba(var(--panel-fill),calc(1 - pow(1 - var(--h),5)));
+  box-shadow:inset 0 0 0 1px var(--rim)}
+.dark #panel{--panel-fill:23,26,32;--card-fill:43,47,55;--sub:rgba(245,247,251,.82);--rim:rgba(228,236,250,.23)}
 #panel{clip-path:inset(100% 0 0 0 round 26px);transition:clip-path .4s cubic-bezier(.3,.9,.3,1)}
 #panel.show{clip-path:inset(0 0 0 0 round 26px)}
 #panel.hidden{display:none}
-.sec{font-size:11px;color:var(--sub);margin:2px 4px 8px;display:flex;justify-content:space-between}
-.card{padding:10px 12px;border-radius:16px;background:rgba(255,255,255,calc(var(--k)*var(--kf)));margin-bottom:8px}
+.sec,#panel-empty:not([hidden]){font-size:11px;color:var(--sub);margin:2px 4px 8px;display:flex;justify-content:space-between}
+.card{padding:10px 12px;border-radius:16px;background:rgba(var(--card-fill),var(--k));margin-bottom:8px}
 .top{display:flex;align-items:center;gap:10px}
 .top .m{flex:1}.top b{font-size:14px}.top small{color:var(--sub);font-size:11px}
 .ring{--p:0;--c:#d97757;width:38px;height:38px;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--track) 0);display:grid;place-items:center;flex:none}
@@ -61,7 +65,18 @@ html,body{background:transparent;overflow:hidden;font:12px "Segoe UI","Microsoft
 .bar i{height:6px;border-radius:3px;background:var(--track);position:relative;overflow:hidden}
 .bar u{position:absolute;left:0;top:0;bottom:0;width:calc(var(--p)*1%);background:var(--c);border-radius:3px}
 .bar span:last-child{text-align:right;color:var(--sub)}
+:is(#agent-cards,#antigravity) :is(.bar,.quota-count)>span:last-child{color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums}
 .quota-reset{display:block;margin-top:3px;font-size:10px;text-align:right;color:var(--sub);font-variant-numeric:tabular-nums}
+#antigravity{--agy-warning:#b44a13}
+.dark #antigravity{--agy-warning:#ffab71}
+#antigravity .ring{background:conic-gradient(#4f8cff,#8b5cf6 calc(var(--p)*1%),var(--track) 0)}
+#antigravity .ring.high{--c:var(--agy-warning);background:conic-gradient(var(--c) calc(var(--p)*1%),var(--track) 0);box-shadow:inset 0 0 0 1px var(--c)}
+#antigravity select{max-width:50%;border:0;border-radius:8px;padding:3px 5px;color:var(--fg);background:var(--chip);font:inherit}
+.dark #antigravity select{color-scheme:dark}
+#antigravity .quota-windows>small,.quota-count{color:var(--sub);font-size:11px}
+#antigravity .quota-updated:not([hidden]){display:block;margin-top:5px;color:var(--sub);font-size:10px}
+.read-status{display:none}.retained .read-status{display:inline;margin-left:4px;color:var(--sub);font-size:10px}
+.quota-count{display:flex;justify-content:space-between;gap:8px}
 .top small.sub{display:block}
 .spd{display:grid;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;color:var(--sub)}
 .nums{display:flex;gap:14px;margin-top:8px}.nums div{flex:1}.nums small{display:block;color:var(--sub);font-size:10px}.nums b{font-size:15px}
