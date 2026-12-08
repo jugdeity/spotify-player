@@ -320,14 +320,14 @@ function clashCard(s) {
     <div class="bars">${bar("↑ 上传", (tot ? Math.round(s.up / tot * 100) : 0), "#4cc9f0", fmt(s.up))}${bar("↓ 下载", (tot ? Math.round(s.down / tot * 100) : 0), "#7b8cff", fmt(s.down))}</div></div>`;
 }
 function v2rayCard(s, offline) {
-  const {used_gb: used, total_gb: total, reset_date, updated_at, status, needs_login} = s.kiwivm || {};
-  const hasBill = ["ok", "stale", "error"].includes(status) && Number.isFinite(used) && used >= 0 && Number.isFinite(total) && total >= 0;
+  const {used_gb: used, total_gb: total, reset_date, updated_at, status} = s.kiwivm || {};
+  const hasBill = ["ok", "stale", "error", "api_missing"].includes(status) && Number.isFinite(used) && used >= 0 && Number.isFinite(total) && total >= 0;
   const percent = hasBill && total > 0 ? Math.min(100, used / total * 100) : 0;
   const reset = hasBill && /^\d{4}-\d{2}-\d{2}$/.test(reset_date) ? " · " + reset_date + " 重置" : "";
   const at = new Date(typeof updated_at === "number" ? updated_at * 1000 : updated_at);
   const lastSync = updated_at && Number.isFinite(at.getTime()) ? " · 北京时间 " + resetClock.format(at) : "";
-  const sync = hasBill ? (status === "ok" ? "已同步" : needs_login ? "请登录，上次同步" : "上次同步") + lastSync :
-    status === "missing_instance" ? "请先设置 KiwiVM 实例号" :
+  const sync = hasBill ? (status === "ok" ? "已同步" : status === "api_missing" ? "未配置 API，上次同步" : status === "error" ? "API 同步失败，上次同步" : "上次同步") + lastSync :
+    status === "missing_instance" ? "请先设置 KiwiVM 实例号" : status === "api_missing" ? "未配置 KiwiVM API" :
     status === "error" || status === "stale" ? "KiwiVM 同步失败" : status === "ok" ? "KiwiVM 套餐数据待同步" : "KiwiVM 待连接";
   const bill = hasBill ? `<div class="nums"><div><small>本周期已用</small><b>${used.toFixed(2)} GB</b></div>
     <div><small>套餐总量</small><b>${total} GB</b></div><div><small>剩余</small><b>${Math.max(0, total - used).toFixed(2)} GB</b></div></div>` : "";

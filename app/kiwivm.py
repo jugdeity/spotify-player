@@ -1,4 +1,4 @@
-"""KiwiVM 面板读数与后台浏览器。任务栏刷新时只读取最近的快照。"""
+"""KiwiVM API 读数；任务栏刷新时只读取最近的快照。"""
 import json
 import math
 import os
@@ -22,11 +22,8 @@ _lock = threading.RLock()
 _wake = threading.Event()
 _shutdown = threading.Event()
 _worker = None
-_cancel = None
-_show = None
-_visible = False
 _snapshot = None
-_attempted_on = None
+RETRY_SECONDS = 900
 
 
 def _beijing_now():
@@ -36,23 +33,6 @@ def _beijing_now():
 def _synced_today(row, today):
     return bool(row and datetime.fromtimestamp(row["updated_at"], BEIJING).date() == today)
 
-
-def _attempt_file():
-    return DATA_DIR / (VEID + "-last-attempt.txt")
-
-
-def _record_attempt(day):
-    try:
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        path = _attempt_file()
-        with tempfile.NamedTemporaryFile("w", encoding="ascii", dir=DATA_DIR, delete=False) as f:
-            f.write(day.isoformat())
-        try:
-            os.replace(f.name, path)
-        finally:
-            Path(f.name).unlink(missing_ok=True)
-    except OSError:
-        pass  # 当前进程仍记住当天的尝试。
 
 
 def _numbers(used, total, reset):
@@ -120,13 +100,13 @@ def stats():
     with _lock:
         row = dict(_snapshot or {})
         state = _state
-        visible = _visible
-        needs_login = state == "unconfigured"
-    if row and (state != "ok" or not _synced_today(row, _beijing_now().date())):
-        state = "stale"
     has_api = bool(VEID and _api_key())
+    if VEID and not has_api:
+        state = "api_missing"
+    elif row and state == "ok" and not _synced_today(row, _beijing_now().date()):
+        state = "stale"
     return {"used_gb": None, "total_gb": None, "reset_date": None, "updated_at": None,
-            **row, "status": state, "login_window_open": visible, "needs_login": needs_login and not has_api, "api_configured": has_api}
+            **row, "status": state, "login_window_open": False, "needs_login": False, "api_configured": has_api}
 
 
 def _api_key():
@@ -137,56 +117,38 @@ def _api_key():
 
 
 def _loop():
-    global _visible, _cancel, _show, _attempted_on
+    retry_at = None
     while not _shutdown.is_set():
+        now = _beijing_now()
+        today = now.date()
         with _lock:
-            if _shutdown.is_set():
-                return
-            now = _beijing_now()
-            today = now.date()
             manual = _wake.is_set()
-            has_profile = (DATA_DIR / "chrome-profile").is_dir()
-            key = _api_key()
-            due = (key or has_profile) and _attempted_on != today and not _synced_today(_snapshot, today)
-            if manual or due:
-                _wake.clear()
-                _visible = manual and not key
-                _cancel, _show = threading.Event(), threading.Event()
-                cancel, show = _cancel, _show
-                _attempted_on = today
-        if not (manual or due):
-            midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
-            # 休眠唤醒或系统时间改变后及时重查日期，等待期间不访问 KiwiVM。
-            _wake.wait(max(0.1, min(60, (midnight - now).total_seconds())))
-            continue
-        _record_attempt(today)
-        try:
-            if key:
+            _wake.clear()
+        key = _api_key()
+        due = not _synced_today(_snapshot, today) if retry_at is None else time.monotonic() >= retry_at
+        if key and (manual or due):
+            try:
                 values = kiwivm_api.fetch_quota(VEID, key)
-                if not cancel.is_set():
+                if not _shutdown.is_set():
                     _received(*values)
-            else:
-                from .kiwivm_browser import run_browser
-                run_browser(VEID, _received, _report, show, cancel, visible=manual)
-        except Exception:
-            _report("error")
-        finally:
-            with _lock:
-                _visible, _cancel, _show = False, None, None
+                retry_at = None
+            except kiwivm_api.QuotaError:
+                _report("error")
+                retry_at = time.monotonic() + RETRY_SECONDS
+        else:
+            midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+            # Wait until Beijing midnight, or recheck within one minute after system wake.
+            _wake.wait(max(0.05, min(60, (midnight - now).total_seconds())))
 
 
 def start():
-    global _worker, _snapshot, _state, _attempted_on
+    global _worker, _snapshot, _state
     with _lock:
         if not VEID or (_worker and _worker.is_alive()):
             return
         _snapshot = _load(VEID)
         _state = ("ok" if _synced_today(_snapshot, _beijing_now().date())
                   else "stale" if _snapshot else "unconfigured")
-        try:
-            _attempted_on = date.fromisoformat(_attempt_file().read_text(encoding="ascii").strip())
-        except (OSError, ValueError):
-            _attempted_on = None
         _wake.clear()
         _shutdown.clear()
         _worker = threading.Thread(target=_loop, name="KiwiVM usage", daemon=True)
@@ -195,24 +157,16 @@ def start():
 
 def connect():
     with _lock:
-        if not VEID:
+        if not VEID or not _api_key():
             return False
         start()
-        if _visible and _show:
-            _show.set()
-        else:
-            _wake.set()
-            if _cancel:
-                _cancel.set()
+        _wake.set()
     return True
 
 
 def stop():
-    with _lock:
-        _shutdown.set()
-        _wake.set()
-        if _cancel:
-            _cancel.set()
+    _shutdown.set()
+    _wake.set()
     if _worker and _worker is not threading.current_thread():
         _worker.join(timeout=6)
 

@@ -8,10 +8,10 @@
   #status{font-variant-numeric:tabular-nums}small{opacity:.78}
 </style>
 <h1>KiwiVM 流量同步</h1>
-<p>推荐使用 API 模式：在本机项目文件夹运行 <code>KiwiVM-API-Setup.cmd</code>，仅需录入一次密钥。密钥只保存在 Windows 凭据管理器。</p>
-<p>任务栏按北京时间每天自动同步一次流量。跨日时更新，播放器当时未运行则在当天启动后补同步。需要立即刷新时，可打开独立的 Google Chrome 窗口登录自己的 KiwiVM 实例，读取成功后专用窗口会关闭。</p>
+<p>在播放器文件夹运行 <code>KiwiVM-API-Setup.cmd</code>，输入该实例的 API 密钥。密钥保存在 Windows 凭据管理器。</p>
+<p>每天北京时间 00:00 通过 KiwiVM API 更新。关机或休眠时错过，恢复运行后补同步。</p>
 <p id="config" hidden>请在 <code>%LOCALAPPDATA%\TaskbarIsland\kiwivm</code> 下创建 <code>veid.txt</code>，只填入自己的 KiwiVM 实例编号（VEID，纯数字）。如果文件夹不存在，请先创建。保存后重启播放器，再打开本页。</p>
-<button type="button" id="connect" disabled>打开 KiwiVM 登录窗口</button>
+<button type="button" id="connect" disabled>立即同步</button>
 <p id="status" role="status">正在读取同步状态…</p>
 <script>
   const statusLine = document.querySelector("#status"), button = document.querySelector("#connect");
@@ -22,15 +22,16 @@
       const s = await response.json();
       const missing = s.status === "missing_instance";
       document.querySelector("#config").hidden = !missing;
-      button.disabled = missing;
-      button.textContent = s.api_configured ? "\u7acb\u5373\u540c\u6b65" : "\u6253\u5f00 KiwiVM \u767b\u5f55\u7a97\u53e3";
+      button.disabled = missing || !s.api_configured;
       if (missing) {
         statusLine.textContent = "尚未设置有效的实例编号。";
+      } else if (!s.api_configured) {
+        statusLine.textContent = "请先运行 KiwiVM-API-Setup.cmd 配置 API 密钥。";
       } else if (s.updated_at) {
         const time = new Date(s.updated_at * 1000).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai"});
-        statusLine.textContent = (s.status === "ok" ? "已同步 " : "上次同步 ") + s.used_gb.toFixed(2) + " / " + s.total_gb + " GB，" + s.reset_date + " 重置。北京时间 " + time + (s.needs_login ? "，请重新登录。" : "。");
+        statusLine.textContent = (s.status === "ok" ? "已同步 " : "上次同步 ") + s.used_gb.toFixed(2) + " / " + s.total_gb + " GB，" + s.reset_date + " 重置。北京时间 " + time + "。";
       } else {
-        statusLine.textContent = s.login_window_open ? "等待独立窗口中的主面板显示流量…" : s.status === "error" ? "暂时无法读取面板，可重新打开登录窗口。" : "等待连接 KiwiVM。";
+        statusLine.textContent = s.status === "error" ? "API 同步失败，稍后重试。" : "等待 API 同步。";
       }
     } catch { button.disabled = true; statusLine.textContent = "无法连接本机任务栏播放器。"; }
   }
@@ -42,7 +43,7 @@
       if (!(await r.json()).requested) { await refresh(); return; }
       button.disabled = false;
       await refresh();
-    } catch { button.disabled = false; statusLine.textContent = "无法打开登录窗口，请确认任务栏播放器正在运行。"; }
+    } catch { button.disabled = false; statusLine.textContent = "无法发起 API 同步，请确认任务栏播放器正在运行。"; }
   };
   refresh(); setInterval(refresh, 3000);
 </script></html>
