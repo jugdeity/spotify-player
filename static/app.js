@@ -310,16 +310,18 @@ function renderAntigravity(q) {
   const rows = quotaRows(windows, left => left <= 10 ? "var(--agy-warning)" : "linear-gradient(90deg,#4f8cff,#8b5cf6)");
   const percentages = windows.map(w => quotaLeft(w.used)).filter(left => left !== null);
   const lowest = percentages.length ? Math.min(...percentages) : null;
+  const low = lowest !== null && lowest <= 10;
   const ring = agyCard.querySelector(".ring");
   ring.style.setProperty("--p", lowest ?? 0);
-  ring.classList.toggle("high", lowest !== null && lowest <= 10);
-  const reason = {loading: "正在查询", timeout: "查询超时", unavailable: "额度暂不可用", offline: "额度服务未连接",
+  ring.classList.toggle("warm", agySelect.value === "Claude and GPT models" || (low && agySelect.value !== "Gemini Models"));
+  const reason = {loading: "正在查询", timeout: "查询超时", unavailable: "额度暂不可用", empty: "未返回可用额度", offline: "额度服务未连接",
     desktop_closed: "Antigravity 未打开，请启动应用并保持设置 → Models 页打开",
     desktop_waiting: "请保持 Antigravity 设置 → Models 页打开以显示额度",
     desktop_error: "暂时读不到额度，请检查 Antigravity 设置 → Models"}[q.status];
   const at = q.updated_at ? "北京时间 " + resetClock.format(new Date(q.updated_at * 1000)) : "";
+  const sourceLabel = {desktop: "桌面读于", cli: "CLI 读于"}[q.source] || "更新于";
   const updated = reason ? [reason, at && "上次成功 " + at].filter(Boolean).join(" · ")
-    : at && (q.source === "desktop" ? "桌面读于" : "更新于") + at;
+    : at && sourceLabel + at;
   const note = agyCard.querySelector(".quota-updated");
   if (note.textContent !== updated) note.textContent = updated;
   note.hidden = !rows;
@@ -436,27 +438,32 @@ const refreshTheme = () => fetch("/api/theme").then(r => r.json())
   .then(t => document.documentElement.classList.toggle("dark", !t.light)).catch(() => {});
 refreshTheme(); setInterval(refreshTheme, 2000);
 
-// 展开：先撑开窗口，再播放「自下而上展开」动画；收起：动画播完再缩窗口
-let panelTimer = 0;
-function togglePanel() {
+// 展开等窗口尺寸就绪，收起等过渡结束。中途反向时作废上一次操作。
+let panelOpen = false, panelRequest = 0;
+async function setPanelOpen(open) {
   const p = $("panel");
-  clearTimeout(panelTimer);
-  if (p.classList.contains("hidden")) {
+  panelOpen = open;
+  const request = ++panelRequest;
+  if (open) {
     p.classList.remove("hidden");
-    reportSize();
+    await reportSize();
+    await new Promise(requestAnimationFrame);
+    if (request !== panelRequest) return;
+    p.classList.add("show");
     refreshPanel();
-    panelTimer = setTimeout(() => p.classList.add("show"), 90);  // 等窗口撑开到位
-  } else if (p.classList.contains("show")) {
+  } else {
     p.classList.remove("show");
-    panelTimer = setTimeout(() => { p.classList.add("hidden"); reportSize(); }, 420);
-  } else {  // 展开动画尚未开始就被再次点击
-    p.classList.add("hidden"); reportSize();
+    await Promise.allSettled(p.getAnimations().map(animation => animation.finished));
+    if (request !== panelRequest) return;
+    p.classList.add("hidden");
+    reportSize();
   }
 }
+function togglePanel() { return setPanelOpen(!panelOpen); }
 
 // 窗口外点击（由 run.py 检测后调用）：面板已展开则收起
 function collapsePanel() {
-  if ($("panel").classList.contains("show") || !$("panel").classList.contains("hidden")) togglePanel();
+  if (panelOpen) return setPanelOpen(false);
 }
 
 // 点击歌曲区展开/收起面板；按住拖动则沿任务栏移动
@@ -477,10 +484,16 @@ document.addEventListener("mouseup", e => {
 });
 
 // 窗口高度跟随内容（面板向上展开，药丸始终贴在任务栏位置）
-let lastH = 0;
+let lastH = 0, pendingSize;
 function reportSize() {
   const h = Math.ceil($("root").getBoundingClientRect().height);
-  if (h !== lastH && api()) { lastH = h; api().set_extra(h - 40); }
+  if (h !== lastH && api()) {
+    lastH = h;
+    pendingSize = api().set_extra(h - 40).catch(() => {
+      if (lastH === h) lastH = 0;
+    });
+  }
+  return pendingSize;
 }
 new ResizeObserver(reportSize).observe($("root"));
 window.addEventListener("pywebviewready", reportSize);

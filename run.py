@@ -15,6 +15,8 @@ PORT = 8765
 PLAYER_WIDTH = 387     # 原播放器宽度，也是首次启动时的定位基准
 W, H = PLAYER_WIDTH + 36, 40  # 歌单加号在右端单独占位
 EXTRA = 0              # 展开面板时向上增加的高度（前端上报）
+_applied_extra = None
+_size_changed = threading.Condition()
 X_RATIO = 0.55         # 水平位置：屏幕宽度的比例（截图红框在中间偏右）
 TITLE = "TaskbarIsland"
 
@@ -35,14 +37,14 @@ def serve():
     uvicorn.run("app.main:app", host="127.0.0.1", port=PORT, log_level="warning")
 
 
-def island_rect(x=None):
+def island_rect(x=None, extra=0):
     # 读取任务栏真实矩形（物理像素），把岛垂直居中放进去；x 为空时用默认比例
     r = wintypes.RECT()
     user32.GetWindowRect(user32.FindWindowW("Shell_TrayWnd", None), ctypes.byref(r))
     scale = user32.GetDpiForSystem() / 96
     # 向上取整：窗口不能比网页内容窄，否则药丸右端的描边会被裁掉
     w, h0 = math.ceil(W * scale), math.ceil(H * scale)
-    ex = math.ceil(EXTRA * scale)
+    ex = math.ceil(extra * scale)
     if x is None:
         x = int(r.left + (r.right - r.left) * X_RATIO - math.ceil(PLAYER_WIDTH * scale) / 2)
     x = max(r.left, min(x, r.right - w))  # 限制在任务栏内
@@ -55,9 +57,12 @@ class Api:
         return webbrowser.open(f"http://127.0.0.1:{PORT}/kiwivm-setup")
 
     def set_extra(self, h):
-        """前端上报展开面板的高度，窗口随之向上伸缩。"""
+        """等待原生窗口应用面板高度，再让前端开始动画。"""
         global EXTRA
-        EXTRA = max(0, int(h))
+        extra = max(0, int(h))
+        with _size_changed:
+            EXTRA = extra
+            _size_changed.wait_for(lambda: _applied_extra == extra or EXTRA != extra, timeout=0.35)
 
     def drag_start(self):
         """在封面/歌名上按下鼠标时调用：窗口横向跟随鼠标，直到松开左键。"""
@@ -68,7 +73,7 @@ class Api:
         off = p.x - r.left
         while user32.GetAsyncKeyState(0x01) & 0x8000:
             user32.GetCursorPos(ctypes.byref(p))
-            x, y, _, _ = island_rect(p.x - off)
+            x, y, _, _ = island_rect(p.x - off, _applied_extra or 0)
             user32.SetWindowPos(hwnd, None, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010)  # NOSIZE|NOZORDER|NOACTIVATE
             time.sleep(0.01)
 
@@ -135,8 +140,9 @@ def see_through(hwnd):
 
 
 def keep_on_top():
-    # 每秒强制位置/尺寸并置顶（点击任务栏后系统会把任务栏提到最前）
-    HWND_TOPMOST, NOACTIVATE = -1, 0x0010
+    global _applied_extra
+    # 与任务栏对齐并保持置顶（点击任务栏后系统会把任务栏提到最前）
+    HWND_TOPMOST, NOACTIVATE, NOMOVE_NOSIZE = -1, 0x0010, 0x0003
     GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = -20, 0x80, 0x40000
     pad = [0, 0]
     saved = db.get_setting("x")
@@ -184,15 +190,25 @@ def keep_on_top():
             user32.GetWindowRect(hwnd, ctypes.byref(r))
             if last_x is not None and abs(r.left - last_x) > 1:  # 用户拖动过：记住新位置
                 cur_x = r.left
-            x, y, w, h = island_rect(cur_x)
+            with _size_changed:
+                extra = EXTRA
+            x, y, w, h = island_rect(cur_x, extra)
             if x != last_x:
                 db.set_setting("x", x)
             last_x = x
-            user32.SetWindowPos(hwnd, HWND_TOPMOST, x, y, w + pad[0], h + pad[1], NOACTIVATE)
-            # WinForms 会扣掉边框尺寸，测得差值后补偿
-            user32.GetWindowRect(hwnd, ctypes.byref(r))
-            pad[0] += w - (r.right - r.left)
-            pad[1] += h - (r.bottom - r.top)
+            target = (x, y, x + w, y + h)
+            if (r.left, r.top, r.right, r.bottom) == target:
+                user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, NOACTIVATE | NOMOVE_NOSIZE)
+            else:
+                user32.SetWindowPos(hwnd, HWND_TOPMOST, x, y, w + pad[0], h + pad[1], NOACTIVATE)
+                # WinForms 会扣掉边框尺寸，测得差值后补偿。
+                user32.GetWindowRect(hwnd, ctypes.byref(r))
+                pad[0] += w - (r.right - r.left)
+                pad[1] += h - (r.bottom - r.top)
+            if (r.left, r.top, r.right, r.bottom) == target and _applied_extra != extra:
+                with _size_changed:
+                    _applied_extra = extra
+                    _size_changed.notify_all()
 
 
 if __name__ == "__main__":

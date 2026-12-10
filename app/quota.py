@@ -269,6 +269,7 @@ def _antigravity_groups(result):
     return groups
 
 
+_AGY_REFRESH_SECONDS = 300
 _agy_lock = threading.Lock()
 _agy_cache = {"next": 0, "busy": False, "groups": [], "updated_at": None, "status": "loading"}
 
@@ -301,17 +302,17 @@ def _refresh_antigravity():
         with _agy_lock:
             if groups is not None:  # 成功的空结果也会替换旧值，查询失败则保留上次成功时间。
                 _agy_cache.update(groups=groups, updated_at=time.time() if groups else None)
-            _agy_cache.update(status=status, busy=False, next=time.monotonic() + 60)
+            _agy_cache.update(status=status, busy=False, next=time.monotonic() + _AGY_REFRESH_SECONDS)
 
 
 def antigravity():
-    """立即返回快照。一次只运行一个 CLI 查询，成功和失败都缓存 60 秒。"""
+    """立即返回快照。一次只运行一个 CLI 查询，两次查询至少间隔五分钟。"""
     with _agy_lock:
         if not _agy_cache["busy"] and time.monotonic() >= _agy_cache["next"]:
             try:
                 threading.Thread(target=_refresh_antigravity, daemon=True).start()
             except (RuntimeError, OSError):
-                _agy_cache.update(status="unavailable", next=time.monotonic() + 60)
+                _agy_cache.update(status="unavailable", next=time.monotonic() + _AGY_REFRESH_SECONDS)
             else:
                 _agy_cache["busy"] = True
         snapshot = _agy_cache.copy()
@@ -325,4 +326,5 @@ def antigravity():
     first = groups[0] if groups else _quota_view("antigravity", {"updated_at": snapshot["updated_at"], "windows": []}, now)
     status = "empty" if not groups and snapshot["status"] == "ok" else snapshot["status"]
     return {**first, "name": "Antigravity", "group": first["name"] if groups else None,
-            "groups": [{"name": g["name"], "windows": g["windows"]} for g in groups], "status": status}
+            "groups": [{"name": g["name"], "windows": g["windows"]} for g in groups],
+            "status": status, "source": "cli"}

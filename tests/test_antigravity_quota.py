@@ -82,10 +82,10 @@ class AntigravityTests(unittest.TestCase):
                     run.return_value.stdout = response
                 with patch.object(quota.time, "monotonic", return_value=100):
                     quota._refresh_antigravity()
-                with patch.object(quota.time, "monotonic", return_value=159):
+                with patch.object(quota.time, "monotonic", return_value=399):
                     view = quota.antigravity()
                 self.assertEqual((view["status"], view["windows"], view["used"]), (status, [], None))
-                self.assertEqual(self.cache["next"], 160)
+                self.assertEqual(self.cache["next"], 400)
                 self.assertEqual(run.call_count, 1)
 
     def test_cold_refresh_is_nonblocking_and_single_flight(self):
@@ -168,37 +168,43 @@ class QuotaAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         return {card["key"]: card for card in response.json()}
 
-    def test_desktop_status_and_cached_readings_reach_panel_without_cli(self):
+    def test_prefers_live_desktop_and_falls_back_to_cli(self):
         main = self.main
         waiting = self.cards()["antigravity"]
         self.assertEqual((waiting["status"], waiting["groups"]), ("desktop_waiting", []))
         windows = [{"label": "周额度", "used": 23}]
-        good = {**waiting, "updated_at": 200, "status": "ok", "windows": windows,
+        good = {**waiting, "updated_at": 200, "status": "ok", "windows": windows, "source": "desktop",
                 "groups": [{"name": "Gemini", "windows": windows}]}
         closed = {**good, "status": "desktop_closed"}
-        with patch.object(main.antigravity_desktop, "card", side_effect=[good, closed, OSError()]) as read, \
-                patch.object(quota, "running") as running, patch.object(subprocess, "run") as cli:
-            for expected in (good, closed, {**good, "status": "desktop_error"}):
+        loading = {**waiting, "source": "cli", "status": "loading"}
+        cli_read = {**good, "source": "cli", "updated_at": 205}
+        cli_stale = {**cli_read, "status": "timeout"}
+        with patch.object(main.antigravity_desktop, "card", side_effect=[good, closed, closed, closed, OSError(), good]), \
+                patch.object(quota, "running") as running, \
+                patch.object(quota, "antigravity", side_effect=[loading, cli_read, cli_stale, cli_read]) as cli:
+            for expected, cli_calls in ((good, 0), ({**closed, "status": "loading"}, 1),
+                                        (cli_read, 2), (cli_stale, 3), (cli_read, 4), (good, 4)):
                 main._refresh_quota("antigravity")
                 self.assertEqual(self.cards()["antigravity"], expected)
                 self.assertEqual(self.cards()["antigravity"], expected)
-            self.assertEqual(read.call_count, 3)
+                self.assertEqual(cli.call_count, cli_calls)
             running.assert_not_called()
-            cli.assert_not_called()
         for path in ("/", "/app.js", "/style.css", "/antigravity.svg"):
             self.assertEqual(self.client.get(path).status_code, 200)
 
     def test_failed_source_leaves_other_cards_available(self):
         main = self.main
         active = {"claude", "codex"}
+        cli_card = {**main._AGY_WAITING, "source": "cli", "status": "timeout"}
         with patch.object(quota, "running", return_value=active), \
                 patch.object(quota, "claude") as claude, patch.object(quota, "codex") as codex, \
+                patch.object(quota, "antigravity", return_value=cli_card), \
                 patch.object(main.antigravity_desktop, "card") as desktop:
             for i, failed in enumerate(main._QUOTA_KEYS):
                 with self.subTest(failed=failed):
                     for key, source in (("claude", claude), ("codex", codex), ("antigravity", desktop)):
                         source.side_effect = RuntimeError() if key == failed else None
-                        source.return_value = {"key": key, "windows": [{"used": i}]}
+                        source.return_value = {"key": key, "windows": [{"used": i}], "status": "ok"}
                         main._refresh_quota(key)
                     cards = self.cards()
                     self.assertEqual(set(cards), set(main._QUOTA_KEYS))
@@ -206,7 +212,7 @@ class QuotaAPITests(unittest.TestCase):
                         if key != failed:
                             self.assertEqual(cards[key]["windows"], [{"used": i}])
                     if failed == "antigravity":
-                        self.assertEqual(cards[failed]["status"], "desktop_error")
+                        self.assertEqual(cards[failed], cli_card)
                     else:
                         self.assertEqual(cards[failed]["windows"], [])
             active.clear()
@@ -214,9 +220,9 @@ class QuotaAPITests(unittest.TestCase):
             main._refresh_quota("codex")
             self.assertEqual(list(self.cards()), ["antigravity"])
 
-    def test_start_and_poll_do_not_block_codex_on_desktop_or_launch_agy(self):
+    def test_start_and_poll_do_not_block_codex_during_desktop_read(self):
         main = self.main
-        entered, codex_ready, release = threading.Event(), threading.Event(), threading.Event()
+        entered, codex_ready, release, agy_ready = (threading.Event() for _ in range(4))
 
         def slow_desktop():
             entered.set()
@@ -229,13 +235,15 @@ class QuotaAPITests(unittest.TestCase):
             refresh(key)
             if key == "codex":
                 codex_ready.set()
+            if key == "antigravity":
+                agy_ready.set()
 
         self.addCleanup(release.set)
         with patch.object(quota, "running", return_value={"codex"}), \
                 patch.object(quota, "codex", return_value={"key": "codex", "windows": []}), \
                 patch.object(main, "_refresh_quota", side_effect=refresh_and_signal), \
                 patch.object(main.antigravity_desktop, "card", side_effect=slow_desktop) as desktop, \
-                patch.object(subprocess, "run") as cli, patch.object(main.clash, "start"), \
+                patch.object(quota, "antigravity", return_value=main._AGY_WAITING) as cli, patch.object(main.clash, "start"), \
                 patch.object(main.v2ray, "start"), patch.object(main.kiwivm, "start"), patch.object(main.kiwivm, "stop"):
             with TestClient(main.app):
                 try:
@@ -249,6 +257,7 @@ class QuotaAPITests(unittest.TestCase):
                     cli.assert_not_called()
                 finally:
                     release.set()
+                    self.assertTrue(agy_ready.wait(2))
 
     def test_desktop_loop_reads_once_per_five_second_interval(self):
         stop = Mock()
@@ -256,7 +265,7 @@ class QuotaAPITests(unittest.TestCase):
         comtypes = self.main.antigravity_desktop.comtypes
         with patch.object(comtypes, "CoInitializeEx") as initialize, \
                 patch.object(comtypes, "CoUninitialize") as uninitialize, \
-                patch.object(self.main.antigravity_desktop, "card", return_value=self.main._AGY_WAITING) as desktop:
+                patch.object(self.main.antigravity_desktop, "card", return_value={**self.main._AGY_WAITING, "status": "ok"}) as desktop:
             self.main._quota_loop("antigravity", stop)
         self.assertEqual(desktop.call_count, 2)
         self.assertEqual(stop.wait.call_args_list, [call(5), call(5)])

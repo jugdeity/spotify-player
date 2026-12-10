@@ -48,9 +48,11 @@ html,body{background:transparent;overflow:hidden;font:12px "Segoe UI","Microsoft
   background-color:rgba(var(--panel-fill),calc(1 - pow(1 - var(--h),5)));
   box-shadow:inset 0 0 0 1px var(--rim)}
 .dark #panel{--panel-fill:23,26,32;--card-fill:43,47,55;--sub:rgba(245,247,251,.82);--rim:rgba(228,236,250,.23)}
-#panel{clip-path:inset(100% 0 0 0 round 26px);transition:clip-path .4s cubic-bezier(.3,.9,.3,1)}
-#panel.show{clip-path:inset(0 0 0 0 round 26px)}
+#panel{opacity:0;transform:translateY(8px) scale(.98);transform-origin:center bottom;pointer-events:none;
+  transition:opacity .22s ease,transform .22s cubic-bezier(.2,.75,.25,1)}
+#panel.show{opacity:1;transform:none;pointer-events:auto}
 #panel.hidden{display:none}
+@media(prefers-reduced-motion:reduce){#panel{transition:none}}
 .sec,#panel-empty:not([hidden]){font-size:11px;color:var(--sub);margin:2px 4px 8px;display:flex;justify-content:space-between}
 .card{padding:10px 12px;border-radius:16px;background:rgba(var(--card-fill),var(--k));margin-bottom:8px}
 .top{display:flex;align-items:center;gap:10px}
@@ -70,7 +72,7 @@ html,body{background:transparent;overflow:hidden;font:12px "Segoe UI","Microsoft
 #antigravity{--agy-warning:#b44a13}
 .dark #antigravity{--agy-warning:#ffab71}
 #antigravity .ring{background:conic-gradient(#4f8cff,#8b5cf6 calc(var(--p)*1%),var(--track) 0)}
-#antigravity .ring.high{--c:var(--agy-warning);background:conic-gradient(var(--c) calc(var(--p)*1%),var(--track) 0);box-shadow:inset 0 0 0 1px var(--c)}
+#antigravity .ring.warm{background:conic-gradient(var(--agy-warning) calc(var(--p)*1%),var(--track) 0)}
 #antigravity select{max-width:50%;border:0;border-radius:8px;padding:3px 5px;color:var(--fg);background:var(--chip);font:inherit}
 .dark #antigravity select{color-scheme:dark}
 #antigravity .quota-windows>small,.quota-count{color:var(--sub);font-size:11px}

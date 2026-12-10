@@ -30,9 +30,17 @@ _quota_cache = {}
 def _refresh_quota(key):
     if key == "antigravity":
         try:
-            _quota_cache[key] = antigravity_desktop.card()
+            card = antigravity_desktop.card()
         except Exception:
-            _quota_cache[key] = {**_quota_cache.get(key, _AGY_WAITING), "status": "desktop_error"}
+            card = {**_AGY_WAITING, "status": "desktop_error"}
+        if card["status"] != "ok":
+            cli = quota_src.antigravity()
+            if (cli["status"] == "ok" or not card["groups"]
+                    or (cli["groups"] and cli["updated_at"] > card["updated_at"])):
+                card = cli
+            else:
+                card = {**card, "status": cli["status"]}
+        _quota_cache[key] = card
         return
     if key not in quota_src.running():
         _quota_cache.pop(key, None)

@@ -29,10 +29,41 @@ class PanelTests(unittest.TestCase):
                 };
             """)
             page.goto((assets / "index.html").as_uri())
-            page.evaluate("togglePanel()")
+            page.evaluate("""async () => {
+                await togglePanel();
+                await Promise.all(document.querySelector('#panel').getAnimations().map(animation => animation.finished));
+            }""")
             yield page
             self.assertEqual(errors, [])
             browser.close()
+
+    def test_panel_waits_for_window_size_and_reverses_a_close(self):
+        with self.open_panel([]) as page:
+            page.evaluate("togglePanel()")
+            result = page.evaluate("""async () => {
+                const panel = document.querySelector('#panel');
+                const requests = [];
+                let ready;
+                window.pywebview = {api: {set_extra: size => {
+                    requests.push(size);
+                    if (!size) return Promise.resolve();
+                    return new Promise(resolve => { ready = resolve; });
+                }}};
+                const opening = togglePanel();
+                await new Promise(requestAnimationFrame);
+                const waitsForSize = requests[0] > 0 && !panel.classList.contains('show');
+                ready();
+                await opening;
+                await Promise.all(panel.getAnimations().map(animation => animation.finished));
+                const closing = togglePanel();
+                const animatesWhileFullSize = panel.getAnimations().length > 0 && !panel.classList.contains('hidden');
+                const reopening = togglePanel();
+                await Promise.all([closing, reopening]);
+                const staysOpen = panel.classList.contains('show') && !requests.includes(0);
+                await collapsePanel();
+                return [waitsForSize, animatesWhileFullSize, staysOpen, panel.classList.contains('hidden'), requests.at(-1)];
+            }""")
+            self.assertEqual(result, [True, True, True, True, 0])
 
     def test_media_reads_share_pending_request_but_control_reads_fresh_state(self):
         with self.open_panel([]) as page:
@@ -119,13 +150,15 @@ class PanelTests(unittest.TestCase):
         groups = [{"name": "Gemini Models", "windows": [short, week]},
                   {"name": "Claude and GPT models", "windows": [{**short, "used": 89}]}]
         cards = [{"key": name.lower(), "name": name, "windows": [short]} for name in ("Claude", "Codex")]
-        cards.append({"key": "antigravity", "groups": groups, "status": "ok"})
+        cards.append({"key": "antigravity", "groups": groups, "status": "ok", "source": "cli",
+                      "updated_at": 1924992000})
         with self.open_panel(cards) as page:
             card = page.locator("#antigravity")
             self.assertEqual(card.locator(".bar > span:last-child").all_text_contents(), ["剩余 75%", "剩余 10%"])
             self.assertEqual(card.locator(".bar, .ring").evaluate_all(
                 "els => els.map(el => el.style.getPropertyValue('--p'))"), ["10", "75", "10"])
             self.assertIn("北京时间 01/01 08:00:00", card.inner_text())
+            self.assertIn("CLI 读于", card.inner_text())
             self.assertIn("剩余15分", card.inner_text())
             self.assertEqual(page.locator("#cards b").all_text_contents()[:3], ["Claude", "Codex", "Antigravity"])
             self.assertIn("Clash 流量", page.locator("#traffic-cards").inner_text())
@@ -133,7 +166,8 @@ class PanelTests(unittest.TestCase):
             for light, warning in [(False, "rgb(255, 171, 113)"), (True, "rgb(180, 74, 19)")]:
                 page.evaluate("async light => { fixtures.theme.light = light; await refreshTheme(); }", light)
                 self.assertEqual(card.locator(".bar u").last.evaluate("el => getComputedStyle(el).backgroundColor"), warning)
-                self.assertIn(warning, card.locator(".ring").evaluate("el => getComputedStyle(el).backgroundImage"))
+                self.assertIn("rgb(79, 140, 255)", card.locator(".ring").evaluate("el => getComputedStyle(el).backgroundImage"))
+                self.assertEqual(card.locator(".ring").evaluate("el => getComputedStyle(el).boxShadow"), "none")
                 self.assertIn("linear-gradient", card.locator(".bar u").first.evaluate("el => getComputedStyle(el).backgroundImage"))
                 self.assertEqual(card.evaluate("el => getComputedStyle(el).borderRadius"), "16px")
                 self.assertEqual(card.locator(".ring").bounding_box()["width"], 38)
@@ -143,7 +177,8 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(card.locator(".bar").count(), 1)
             self.assertIn("剩余 11%", card.inner_text())
             self.assertIn("linear-gradient", card.locator(".bar u").evaluate("el => getComputedStyle(el).backgroundImage"))
-            self.assertNotIn("rgb(180, 74, 19)", card.locator(".ring").evaluate("el => getComputedStyle(el).backgroundImage"))
+            self.assertIn("rgb(180, 74, 19)", card.locator(".ring").evaluate("el => getComputedStyle(el).backgroundImage"))
+            self.assertEqual(card.locator(".ring").evaluate("el => getComputedStyle(el).boxShadow"), "none")
             page.evaluate("async () => { Object.assign(fixtures.quota[2], {groups: [], status: 'timeout'}); await refreshPanel(); }")
             self.assertIn("暂无额度数据 · 查询超时", card.inner_text())
             self.assertEqual(card.locator(".bar").count(), 0)
