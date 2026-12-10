@@ -275,7 +275,7 @@ const readStatus = '<small class="read-status">上次读数</small>';
 const quotaLeft = used => Number.isFinite(used) ? Math.max(0, Math.min(100, 100 - used)) : null;
 function quotaRows(windows, color) {
   return windows.map(w => {
-    const reset = w.resets_at ? `北京时间 ${resetClock.format(new Date(w.resets_at * 1000))} 重置` : "重置时间待公布";
+    const reset = w.resets_at ? `${w.reset_estimated ? "预计" : ""}北京时间 ${resetClock.format(new Date(w.resets_at * 1000))} 重置` : "重置时间待公布";
     const countdown = w.resets_at && w.left ? " · 剩余" + w.left.replace(/后重置$/, "") : "";
     const label = escapeText(w.label);
     const left = quotaLeft(w.used);
@@ -313,9 +313,13 @@ function renderAntigravity(q) {
   const ring = agyCard.querySelector(".ring");
   ring.style.setProperty("--p", lowest ?? 0);
   ring.classList.toggle("high", lowest !== null && lowest <= 10);
-  const reason = {loading: "正在查询", timeout: "查询超时", unavailable: "CLI 暂不可用", offline: "额度服务未连接"}[q.status];
+  const reason = {loading: "正在查询", timeout: "查询超时", unavailable: "额度暂不可用", offline: "额度服务未连接",
+    desktop_closed: "Antigravity 未打开，请启动应用并保持设置 → Models 页打开",
+    desktop_waiting: "请保持 Antigravity 设置 → Models 页打开以显示额度",
+    desktop_error: "暂时读不到额度，请检查 Antigravity 设置 → Models"}[q.status];
   const at = q.updated_at ? "北京时间 " + resetClock.format(new Date(q.updated_at * 1000)) : "";
-  const updated = reason ? [reason, at && "上次成功 " + at].filter(Boolean).join(" · ") : at && "更新于" + at;
+  const updated = reason ? [reason, at && "上次成功 " + at].filter(Boolean).join(" · ")
+    : at && (q.source === "desktop" ? "桌面读于" : "更新于") + at;
   const note = agyCard.querySelector(".quota-updated");
   if (note.textContent !== updated) note.textContent = updated;
   note.hidden = !rows;

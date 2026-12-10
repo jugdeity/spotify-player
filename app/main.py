@@ -3,13 +3,14 @@ import json
 import re
 import threading
 import winreg
+from contextlib import nullcontext
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import clash, cover, db, lyric, media, spotify_image_cache, spotify_playlist, v2ray
+from . import antigravity_desktop, clash, cover, db, lyric, media, spotify_image_cache, spotify_playlist, v2ray
 from . import quota as quota_src
 from . import kiwivm
 from .spotify_preview import router as spotify_router
@@ -21,29 +22,39 @@ db.init()
 
 
 _QUOTA_KEYS = ("claude", "codex", "antigravity")
+_AGY_WAITING = {"key": "antigravity", "name": "Antigravity", "groups": [], "windows": [],
+                "h5": None, "wk": None, "updated_at": None, "status": "desktop_waiting"}
 _quota_cache = {}
 
 
-def _refresh_quota(key, fetch):
-    installed_cli = key == "antigravity" and quota_src.antigravity_cli()
-    if not installed_cli and key not in quota_src.running():
+def _refresh_quota(key):
+    if key == "antigravity":
+        try:
+            _quota_cache[key] = antigravity_desktop.card()
+        except Exception:
+            _quota_cache[key] = {**_quota_cache.get(key, _AGY_WAITING), "status": "desktop_error"}
+        return
+    if key not in quota_src.running():
         _quota_cache.pop(key, None)
         return
     try:
-        card = fetch()
+        card = getattr(quota_src, key)()
     except Exception:
         card = None
     _quota_cache[key] = card or {"key": key, "name": key.capitalize(), "windows": [], "h5": None, "wk": None}
 
 
-def _quota_loop(key, fetch, stop):
+def _quota_loop(key, stop):
     # 各来源独立更新。一个 CLI 等待网络时，另外两张卡仍可发布新读数。
-    while not stop.is_set():
-        try:
-            _refresh_quota(key, fetch)
-        except Exception:
-            pass  # 暂时读不到进程列表时保留现有卡片。
-        stop.wait(5)
+    # Windows UIA 在每次重新初始化 COM 后，可能留下失效窗口的句柄。
+    apartment = antigravity_desktop.com_apartment() if key == "antigravity" else nullcontext()
+    with apartment:
+        while not stop.is_set():
+            try:
+                _refresh_quota(key)
+            except Exception:
+                pass  # 暂时读不到进程列表时保留现有卡片。
+            stop.wait(5)
 
 
 @app.on_event("startup")
@@ -53,8 +64,7 @@ def _start():
     kiwivm.start()
     app.state.quota_stop = threading.Event()
     for key in _QUOTA_KEYS:
-        threading.Thread(target=_quota_loop, args=(key, getattr(quota_src, key), app.state.quota_stop),
-                         daemon=True).start()
+        threading.Thread(target=_quota_loop, args=(key, app.state.quota_stop), daemon=True).start()
 
 
 @app.on_event("shutdown")
@@ -151,6 +161,7 @@ async def like():
 @app.get("/api/quota")
 def quota():
     cards = _quota_cache.copy()
+    cards.setdefault("antigravity", _AGY_WAITING)
     return [cards[key] for key in _QUOTA_KEYS if key in cards]
 
 

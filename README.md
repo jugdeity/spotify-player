@@ -4,7 +4,7 @@
 
 - Spotify 和 QQ 音乐共用任务栏播放控件，可暂停、继续或切歌。Spotify 优先从本机读取专辑封面，能读到下一首时会提前加载，切歌时将封面和歌名一起更新。缺图时会到 QQ 音乐和 iTunes 查找。
 - 两个播放器都打开时显示正在播放的那个，同时播放时显示后开始的那个。都没打开时点播放键会优先启动 Spotify。音量条只调节 Spotify 的应用音量。
-- 点击歌曲区展开玻璃面板，查看 Claude / Codex 的剩余额度（运行时显示）、Antigravity 各模型组的剩余额度、Clash 流量（每月 28 日重置，套餐 1 TB）、KiwiVM 套餐流量和 V2Ray 本机实时网速，也可调节玻璃雾化。安装 Antigravity CLI（`agy`）后，播放器会在后台查询额度，关闭 Antigravity 也能查看。
+- 点击歌曲区展开玻璃面板，查看 Claude / Codex 的剩余额度（运行时显示）、Clash 流量（每月 28 日重置，套餐 1 TB）、KiwiVM 套餐流量和 V2Ray 本机实时网速，也可调节玻璃雾化。保持 Antigravity 桌面端的「Settings → Models」页打开，卡片会同步显示页面上的剩余额度及读取时间。
 - 逐像素透明的液态玻璃外观，跟随系统浅色/深色模式；可沿任务栏拖动，位置自动保存；随任务栏一起隐藏/显示
 
 技术栈：Python + FastAPI + SQLite + HTML/CSS，pywebview 无边框窗口。

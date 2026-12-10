@@ -3,10 +3,9 @@ import os
 import subprocess
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from fastapi.testclient import TestClient
 
@@ -152,104 +151,114 @@ class AntigravityTests(unittest.TestCase):
             self.assertEqual(quota.running(), {"antigravity"})
             titles.assert_not_called()
 
-    def test_api_and_static_resources_without_startup(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, LOCALAPPDATA=folder), patch("app.db.init"):
+
+class QuotaAPITests(unittest.TestCase):
+    def setUp(self):
+        with patch("app.db.init"):
             from app import main
-        active = {"claude", "codex"}
-        old = [{"key": k, "name": k.capitalize(), "windows": [], "h5": None, "wk": None} for k in ("claude", "codex")]
-        client = TestClient(main.app)  # 无 lifespan，不启动任何后台服务。
-        self.addCleanup(client.close)
+        self.main = main
+        cache = patch.object(main, "_quota_cache", {})
+        cache.start()
+        self.addCleanup(cache.stop)
+        self.client = TestClient(main.app)  # GET 只读取缓存，无需启动后台服务。
+        self.addCleanup(self.client.close)
 
-        def refresh_cards():
-            for key in main._QUOTA_KEYS:
-                main._refresh_quota(key, getattr(quota, key))
-            response = client.get("/api/quota")
-            self.assertEqual(response.status_code, 200)
-            return response.json()
+    def cards(self):
+        response = self.client.get("/api/quota")
+        self.assertEqual(response.status_code, 200)
+        return {card["key"]: card for card in response.json()}
 
-        with patch.object(main, "_quota_cache", {}), patch.object(quota, "running", return_value=active), \
-                patch.object(quota, "claude", return_value=old[0]), patch.object(quota, "codex", return_value=old[1]), \
-                patch.object(quota.time, "time", return_value=200):
-            result = subprocess.CompletedProcess([], 0, json.dumps(sample()).encode())
-            with patch.object(quota.subprocess, "run", side_effect=[result, subprocess.TimeoutExpired("agy", 45)]):
-                for status in ("ok", "timeout"):
-                    quota._refresh_antigravity()
-                    cards = refresh_cards()
-                    self.assertEqual(cards[:2], old)
-                    self.assertEqual(len(cards), 3)
-                    card = cards[2]
-                    self.assertEqual((card["key"], card["status"], card["updated_at"]), ("antigravity", status, 200))
-                    self.assertEqual((card["wk"]["used"], len(card["groups"])), (93, 2))
-
-            self.cli.return_value = None
-            self.assertEqual(refresh_cards(), old)
-            active.add("antigravity")
-            self.cache.update(groups=[], updated_at=None, status="unavailable", next=float("inf"))
-            card = refresh_cards()[2]
-            self.assertEqual((card["key"], card["status"], card["windows"]), ("antigravity", "unavailable", []))
+    def test_desktop_status_and_cached_readings_reach_panel_without_cli(self):
+        main = self.main
+        waiting = self.cards()["antigravity"]
+        self.assertEqual((waiting["status"], waiting["groups"]), ("desktop_waiting", []))
+        windows = [{"label": "周额度", "used": 23}]
+        good = {**waiting, "updated_at": 200, "status": "ok", "windows": windows,
+                "groups": [{"name": "Gemini", "windows": windows}]}
+        closed = {**good, "status": "desktop_closed"}
+        with patch.object(main.antigravity_desktop, "card", side_effect=[good, closed, OSError()]) as read, \
+                patch.object(quota, "running") as running, patch.object(subprocess, "run") as cli:
+            for expected in (good, closed, {**good, "status": "desktop_error"}):
+                main._refresh_quota("antigravity")
+                self.assertEqual(self.cards()["antigravity"], expected)
+                self.assertEqual(self.cards()["antigravity"], expected)
+            self.assertEqual(read.call_count, 3)
+            running.assert_not_called()
+            cli.assert_not_called()
         for path in ("/", "/app.js", "/style.css", "/antigravity.svg"):
-            self.assertEqual(client.get(path).status_code, 200)
+            self.assertEqual(self.client.get(path).status_code, 200)
 
-    def test_one_failed_source_still_publishes_this_round(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, LOCALAPPDATA=folder), patch("app.db.init"):
-            from app import main
-        active = {"claude", "codex", "antigravity"}
-        self.cache.update(groups=quota._antigravity_groups(sample()), next=float("inf"), status="ok", updated_at=100)
-        client = TestClient(main.app)
-        self.addCleanup(client.close)
-        with patch.object(main, "_quota_cache", {}), patch.object(quota, "running", return_value=active), \
+    def test_failed_source_leaves_other_cards_available(self):
+        main = self.main
+        active = {"claude", "codex"}
+        with patch.object(quota, "running", return_value=active), \
                 patch.object(quota, "claude") as claude, patch.object(quota, "codex") as codex, \
-                patch.object(quota.time, "time", return_value=200):
-            for i, failed in enumerate(("antigravity", "claude", "codex"), start=1):
+                patch.object(main.antigravity_desktop, "card") as desktop:
+            for i, failed in enumerate(main._QUOTA_KEYS):
                 with self.subTest(failed=failed):
-                    for key, source in (("claude", claude), ("codex", codex)):
-                        source.side_effect = RuntimeError("刷新失败") if key == failed else None
+                    for key, source in (("claude", claude), ("codex", codex), ("antigravity", desktop)):
+                        source.side_effect = RuntimeError() if key == failed else None
                         source.return_value = {"key": key, "windows": [{"used": i}]}
-                    self.cache.update(next=0 if failed == "antigravity" else float("inf"),
-                                      groups=quota._antigravity_groups(sample()), status="ok", updated_at=i)
-                    with patch.object(threading.Thread, "start", side_effect=RuntimeError("线程启动失败")):
-                        for key in main._QUOTA_KEYS:
-                            main._refresh_quota(key, getattr(quota, key))
-                    response = client.get("/api/quota")
-                    self.assertEqual(response.status_code, 200)
-                    cards = {card["key"]: card for card in response.json()}
-                    self.assertEqual(set(cards), active)
-                    if failed != "antigravity":
-                        self.assertEqual(cards[failed]["windows"], [])
-                    for key in ("claude", "codex"):
+                        main._refresh_quota(key)
+                    cards = self.cards()
+                    self.assertEqual(set(cards), set(main._QUOTA_KEYS))
+                    for key in main._QUOTA_KEYS:
                         if key != failed:
                             self.assertEqual(cards[key]["windows"], [{"used": i}])
                     if failed == "antigravity":
-                        self.assertEqual(cards[failed]["status"], "unavailable")
-                        self.assertEqual((cards[failed]["wk"]["used"], cards[failed]["updated_at"]), (93, i))
-                        self.assertFalse(self.cache["busy"])
-                        self.assertGreater(self.cache["next"], quota.time.monotonic())
+                        self.assertEqual(cards[failed]["status"], "desktop_error")
                     else:
-                        self.assertEqual(cards["antigravity"]["updated_at"], i)
+                        self.assertEqual(cards[failed]["windows"], [])
+            active.clear()
+            main._refresh_quota("claude")
+            main._refresh_quota("codex")
+            self.assertEqual(list(self.cards()), ["antigravity"])
 
-    def test_slow_codex_does_not_delay_antigravity(self):
-        from app import main
+    def test_start_and_poll_do_not_block_codex_on_desktop_or_launch_agy(self):
+        main = self.main
+        entered, codex_ready, release = threading.Event(), threading.Event(), threading.Event()
 
-        entered, release = threading.Event(), threading.Event()
-
-        def slow_codex():
+        def slow_desktop():
             entered.set()
-            release.wait(3)
-            return {"key": "codex", "windows": []}
+            release.wait()
+            return {**main._AGY_WAITING, "status": "desktop_closed"}
 
-        def quick_antigravity():
-            return {"key": "antigravity", "groups": [{"name": "Gemini Models"}]}
+        refresh = main._refresh_quota
 
-        with patch.object(main, "_quota_cache", {}), patch.object(quota, "running", return_value={"codex", "antigravity"}), \
-                patch.object(quota, "codex", slow_codex), patch.object(quota, "antigravity", quick_antigravity), \
-                patch.object(main.clash, "start"), patch.object(main.v2ray, "start"), \
-                patch.object(main.kiwivm, "start"), patch.object(main.kiwivm, "stop"):
-            with TestClient(main.app) as client:
+        def refresh_and_signal(key):
+            refresh(key)
+            if key == "codex":
+                codex_ready.set()
+
+        self.addCleanup(release.set)
+        with patch.object(quota, "running", return_value={"codex"}), \
+                patch.object(quota, "codex", return_value={"key": "codex", "windows": []}), \
+                patch.object(main, "_refresh_quota", side_effect=refresh_and_signal), \
+                patch.object(main.antigravity_desktop, "card", side_effect=slow_desktop) as desktop, \
+                patch.object(subprocess, "run") as cli, patch.object(main.clash, "start"), \
+                patch.object(main.v2ray, "start"), patch.object(main.kiwivm, "start"), patch.object(main.kiwivm, "stop"):
+            with TestClient(main.app):
                 try:
-                    self.assertTrue(entered.wait(1))
-                    end = time.monotonic() + 1
-                    while not (cards := client.get("/api/quota").json()) and time.monotonic() < end:
-                        time.sleep(.01)
-                    self.assertEqual([card["key"] for card in cards], ["antigravity"])
+                    self.assertTrue(entered.wait(2))
+                    self.assertTrue(codex_ready.wait(2))
+                    for _ in range(3):
+                        cards = self.cards()
+                        self.assertIn("codex", cards)
+                        self.assertEqual(cards["antigravity"]["status"], "desktop_waiting")
+                    self.assertEqual(desktop.call_count, 1)
+                    cli.assert_not_called()
                 finally:
                     release.set()
+
+    def test_desktop_loop_reads_once_per_five_second_interval(self):
+        stop = Mock()
+        stop.is_set.side_effect = [False, False, True]
+        comtypes = self.main.antigravity_desktop.comtypes
+        with patch.object(comtypes, "CoInitializeEx") as initialize, \
+                patch.object(comtypes, "CoUninitialize") as uninitialize, \
+                patch.object(self.main.antigravity_desktop, "card", return_value=self.main._AGY_WAITING) as desktop:
+            self.main._quota_loop("antigravity", stop)
+        self.assertEqual(desktop.call_count, 2)
+        self.assertEqual(stop.wait.call_args_list, [call(5), call(5)])
+        initialize.assert_called_once_with(comtypes.COINIT_MULTITHREADED)
+        uninitialize.assert_called_once_with()
