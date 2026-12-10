@@ -34,6 +34,40 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(errors, [])
             browser.close()
 
+    def test_media_reads_share_pending_request_but_control_reads_fresh_state(self):
+        with self.open_panel([]) as page:
+            result = page.evaluate("""async () => {
+                await pendingMedia;
+                const fetchFixture = window.fetch;
+                let release, reads = 0;
+                window.fetch = (url, options) => {
+                    if (url === '/api/media/toggle') return Promise.resolve(Response.json({ok: true}));
+                    if (url !== '/api/media') return fetchFixture(url, options);
+                    reads++;
+                    if (reads === 1) return new Promise(resolve => { release = resolve; });
+                    return Promise.resolve(Response.json({app: 'Spotify', title: 'Fresh', playing: true}));
+                };
+                try {
+                    const first = refreshMedia();
+                    const shared = first === refreshMedia();
+                    const button = document.querySelector('[data-act="toggle"]');
+                    button.click();
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                    const readsWhilePending = reads;
+                    release(Response.json({app: 'Spotify', title: 'Before', playing: false}));
+                    await first;
+                    const deadline = performance.now() + 2000;
+                    while (button.hasAttribute('aria-disabled') && performance.now() < deadline) {
+                        await new Promise(resolve => setTimeout(resolve, 0));
+                    }
+                    if (button.hasAttribute('aria-disabled')) throw Error('播放控件未恢复');
+                    return [shared, readsWhilePending, reads, activeTrack.media.title, activeTrack.media.playing];
+                } finally {
+                    window.fetch = fetchFixture;
+                }
+            }""")
+            self.assertEqual(result, [True, 1, 2, "Fresh", True])
+
     def test_expanded_panel_has_an_even_tint_with_transparent_cards(self):
         with self.open_panel([]) as page:
             page.add_style_tag(content="html {background:#535760} #panel {transition:none}")

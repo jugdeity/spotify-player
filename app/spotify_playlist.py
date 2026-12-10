@@ -326,6 +326,15 @@ class SpotifyWindow:
             raise PlaylistError("Spotify 中有多个同名项目，已停止添加。")
         return found[0] if found else None
 
+    def bar_track(self, bar=None):
+        u = self.u
+        if bar is None:
+            bar = self.one(self.root, u.UIA_GroupControlTypeId, PLAY_BAR)
+        links = self.find(bar, u.UIA_HyperlinkControlTypeId) if bar else []
+        if len(links) >= 2:
+            return links[0].CurrentName, ", ".join(link.CurrentName for link in links[1:])
+        return None
+
     def song_link(self, title, artist):
         u = self.u
         bar = self.one(self.root, u.UIA_GroupControlTypeId, PLAY_BAR)
@@ -427,6 +436,17 @@ def _wait(read, seconds=3):
     return None
 
 
+def current_song():
+    """读取 Spotify 播放栏，不唤醒窗口。"""
+    comtypes.CoInitialize()
+    try:
+        return SpotifyWindow(_spotify_window()).bar_track()
+    except (PlaylistError, comtypes.COMError, OSError, pywintypes.error):
+        return None
+    finally:
+        comtypes.CoUninitialize()
+
+
 def upcoming_song():
     """读取客户端已显示的队列预告，窗口保持原状。"""
     comtypes.CoInitialize()
@@ -494,17 +514,11 @@ def next_track():
             artist, sep, title = win32gui.GetWindowText(hwnd).partition(" - ")
             return (title, artist) if sep and title and artist else None
 
-        def bar_track():
-            links = window.find(bar, u.UIA_HyperlinkControlTypeId)
-            if len(links) >= 2:
-                return links[0].CurrentName, ", ".join(link.CurrentName for link in links[1:])
-            return None
-
         # 播放时窗口标题比最小化后的 UIA 文本及时。暂停时标题没有曲名。
         before = caption_track()
         was_paused = before is None
         if was_paused:
-            before = bar_track()
+            before = window.bar_track(bar)
         window.invoke(button)
 
         def changed():
@@ -512,7 +526,7 @@ def next_track():
             if was_paused:
                 if track and before and track[0] != before[0]:
                     return track
-                track = bar_track()
+                track = window.bar_track(bar)
             return track if before and track and track != before else None
 
         return _wait(changed, 3)

@@ -138,7 +138,7 @@ $("pill").append(transport);
 const saveButton = transport.querySelector('[data-act="save"]');
 const playButton = transport.querySelector('[data-act="toggle"]');
 let spotifySong = null, playlistMember = null, saving = false, noticeUntil = 0, noticeSong = null;
-let mediaRead = 0, appliedMediaRead = 0;
+let mediaRead = 0, appliedMediaRead = 0, pendingMedia;
 
 function paintSave() {
   const saved = !!spotifySong && playlistMember === true;
@@ -171,11 +171,21 @@ function paintMedia(m) {
   paintPlaying(!!m.playing);
 }
 
-async function refreshMedia() {
+function refreshMedia() {
+  pendingMedia ??= readMedia().finally(() => { pendingMedia = null; });
+  return pendingMedia;
+}
+
+async function refreshMediaAfterCurrent() {
+  await pendingMedia;
+  return refreshMedia();
+}
+
+async function readMedia() {
   const read = ++mediaRead;
   let m;
   try {
-    const response = await fetch("/api/media");
+    const response = await fetch("/api/media", {signal: AbortSignal.timeout(6000)});
     if (!response.ok) return;
     m = await response.json();
   } catch { return; }
@@ -191,6 +201,8 @@ function onMediaChange(event) {
     if (trackKey(snapshot) !== activeTrack?.key) {
       appliedMediaRead = ++mediaRead;
       updateTrack(snapshot, appliedMediaRead);
+      refreshMediaAfterCurrent();
+      return;
     } else if (snapshot.cover && snapshot.cover !== activeTrack.media.cover) {
       activeTrack.media = {...activeTrack.media, cover: snapshot.cover, cover_pending: false};
       activeTrack.coverAfterRead = mediaRead;
@@ -240,7 +252,7 @@ transport.addEventListener("click", async event => {
     }
     // 丢弃指令结束前发起的查询，等新状态读回后再接受下一次点击。
     appliedMediaRead = mediaRead + 1;
-    try { await refreshMedia(); }
+    try { await refreshMediaAfterCurrent(); }
     finally { button.removeAttribute("aria-disabled"); }
     return;
   }

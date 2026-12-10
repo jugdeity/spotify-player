@@ -111,6 +111,13 @@ def _qq_playing():
 
 
 _smtc_ok = True
+_manager_task = None
+_manager_retry_at = None
+
+
+def _discard_late_result(task):
+    if not task.cancelled():
+        task.exception()
 
 
 async def _wait(op):
@@ -121,21 +128,39 @@ async def _wait(op):
     done, _ = await asyncio.wait({task}, timeout=1)
     if not done:
         _smtc_ok = False
+        task.add_done_callback(_discard_late_result)
         return None
     return task.result()
 
 
-async def _session():
+async def _request_manager():
+    global _manager_retry_at
+    try:
+        return await _wait(Manager.request_async())
+    except OSError:
+        # 已结束的短暂错误可重试，仍卡住的请求由 _wait 停用。
+        _manager_retry_at = time.monotonic() + 10
+        return None
+
+
+async def _manager():
+    global _manager_task, _manager_retry_at
     if not _smtc_ok:
         return None
-    mgr = await _wait(Manager.request_async())
+    # 一个管理器可持续读取会话列表。启动时并发查询只发出一次系统请求。
+    if _manager_task is None or (_manager_retry_at is not None and time.monotonic() >= _manager_retry_at):
+        _manager_retry_at = None
+        _manager_task = asyncio.create_task(_request_manager())
+    return await asyncio.shield(_manager_task)
+
+
+async def _session():
+    mgr = await _manager()
     return mgr.get_current_session() if mgr else None
 
 
 async def _spotify_session():
-    if not _smtc_ok:
-        return None
-    mgr = await _wait(Manager.request_async())
+    mgr = await _manager()
     if not mgr:
         return None
     for s in mgr.get_sessions():
@@ -195,10 +220,12 @@ def _spotify_title():
 
 
 _last_spotify_track = None
+_spotify_paused_task = None
+_spotify_paused_inflight = None
 
 
 async def _spotify():
-    global _last_spotify_track
+    global _last_spotify_track, _spotify_paused_task, _spotify_paused_inflight
     s = await _spotify_session()
     if s:
         p = await _wait(s.try_get_media_properties_async())
@@ -212,11 +239,27 @@ async def _spotify():
             _last_spotify_track = {"app": "Spotify", "title": p.title, "artist": p.artist}
             return {**_last_spotify_track, "playing": playing, "pos": pos}
     t = _spotify_title()
+    if t != "":
+        _spotify_paused_task = None
     if t:
         artist, title = t.split(" - ", 1)
         _last_spotify_track = {"app": "Spotify", "title": title.strip(), "artist": artist.strip()}
     elif t is None:
         _last_spotify_track = None
+    elif _last_spotify_track is None:
+        # 暂停时窗口标题没有曲名。只在这次暂停期间冷读一次播放栏。
+        if _spotify_paused_task is None:
+            if _spotify_paused_inflight and not _spotify_paused_inflight.done():
+                return None  # 刚切换的窗口状态不能使用旧读取，也不再派发一个。
+            _spotify_paused_task = asyncio.create_task(asyncio.to_thread(spotify_playlist.current_song))
+            _spotify_paused_inflight = _spotify_paused_task
+        task = _spotify_paused_task
+        done, _ = await asyncio.wait({task}, timeout=0.5)
+        if not done or task is not _spotify_paused_task or _spotify_title() != "":
+            return None
+        track = task.result()
+        if track and all(track) and _last_spotify_track is None:
+            _last_spotify_track = {"app": "Spotify", "title": track[0], "artist": track[1]}
     if _last_spotify_track:
         return {**_last_spotify_track, "playing": bool(t)}
     return None
@@ -313,6 +356,7 @@ def _autoplay():
         if _qq_running() and not _qq_playing():
             _key("toggle")
     finally:
+        comtypes.CoUninitialize()
         _launching = False
 
 
@@ -329,11 +373,11 @@ async def _spotify_autoplay():
         await asyncio.sleep(0.5)
 
 
-def _autoplay_spotify():
+async def _autoplay_spotify():
     """Spotify 启动后，等它的媒体会话载入歌曲再自动播放。"""
     global _launching
     try:
-        asyncio.run(_spotify_autoplay())
+        await _spotify_autoplay()
     finally:
         _launching = False
 
@@ -343,15 +387,16 @@ def _launch():
     global _launching
     try:
         os.startfile("spotify:")
-        target = _autoplay_spotify
     except OSError:
         exe = _qq_exe()
         if not exe:
             return False
         os.startfile(exe)
-        target = _autoplay
-    _launching = True
-    threading.Thread(target=target, daemon=True).start()
+        _launching = True
+        threading.Thread(target=_autoplay, daemon=True).start()
+    else:
+        _launching = True
+        asyncio.create_task(_autoplay_spotify())
     return True
 
 
