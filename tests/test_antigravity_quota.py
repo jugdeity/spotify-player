@@ -112,6 +112,17 @@ class AntigravityTests(unittest.TestCase):
             self.assertEqual(quota.antigravity()["status"], "ok")
             self.assertEqual(run.call_count, 1)
 
+    def test_quota_cli_uses_a_hidden_console_that_helpers_can_inherit(self):
+        with patch.object(quota.subprocess, "run") as run:
+            run.return_value.stdout = json.dumps(sample()).encode()
+            quota._refresh_antigravity()
+        args, options = run.call_args
+        self.assertEqual(args[0], [self.cli.return_value, "usage", "--json"])
+        self.assertEqual(options["creationflags"], subprocess.CREATE_NEW_CONSOLE)
+        startup = options["startupinfo"]
+        self.assertTrue(startup.dwFlags & subprocess.STARTF_USESHOWWINDOW)
+        self.assertEqual(startup.wShowWindow, subprocess.SW_HIDE)
+
     def test_failure_keeps_valid_windows_until_reset_or_successful_empty(self):
         groups = quota._antigravity_groups(sample())
         reset = groups[0]["windows"][1]["resets_at"]

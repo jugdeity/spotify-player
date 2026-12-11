@@ -289,9 +289,11 @@ def _refresh_antigravity():
         exe = antigravity_cli()
         if not exe:
             return  # finally 会发布 unavailable，并保留上次有效读数。
+        # 给 CLI 一个隐藏的控制台，普通命令行子进程也能沿用它。
+        startup = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=subprocess.SW_HIDE)
         result = subprocess.run([exe, "usage", "--json"], check=True, timeout=45,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                creationflags=subprocess.CREATE_NO_WINDOW)
+                                creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup)
         groups = _antigravity_groups(json.loads(result.stdout))
         status = "ok" if groups else "empty"
     except subprocess.TimeoutExpired:
